@@ -23,24 +23,6 @@ public inductive class PrimeAbove<lower: Nat>(
     ltProof: Lt<lower, prime>
 ) : Prop
 
-// Equivalent alias shape now supported by source-level anonymous predicates:
-//
-// public type PrimeAboveAlias(lower: Nat) =
-//     Exists<Nat, { prime: Nat -> And<Prime<prime>, Lt<lower, prime>> }>
-//
-// public theorem packPrimeAboveAlias(
-//     lower: Nat,
-//     prime: Nat,
-//     primeProof: Prime<prime>,
-//     ltProof: Lt<lower, prime>
-// ): PrimeAboveAlias(lower) by proof {
-//     @exact(Exists(prime, And(primeProof, ltProof)))
-// }
-//
-// The checked stdlib keeps PrimeAbove as a primary-constructor witness as the
-// stable public API for this package; examples/prototype/anon-predicate-
-// expected-type.lym covers the alias form as a checked conformance example.
-
 public inductive class PrimeFactor<target: Nat>(
     factor: Nat,
     primeProof: Prime<factor>,

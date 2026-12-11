@@ -1,2 +1,0 @@
-source src
-run import src/batchapp/Main.lym importBatch
