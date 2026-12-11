@@ -6,10 +6,27 @@ LymStdlib 是 [Lym](https://github.com/Ezrnest/Lym) 的可选源码库，在编�
 
 ## 在项目中使用
 
-使用 Lym 0.1.0 工具链和 JDK 28。安装已发布的 LymStdlib 0.1.0 接口与 JVM 库后，在 `lym.project` 中选择该版本，再用普通的 Lym 导入语句使用所需的包。
+使用 Lym 0.1.0 JVM 工具链和 Valhalla JDK 28。按 [Lym 安装指南](https://github.com/Ezrnest/Lym/blob/main/README.zh-CN.md#从源码安装)设置并保留 `JAVA_HOME` 与 `LYM_TOOLCHAIN`。选用标准库的项目使用 `LYM_TOOLCHAIN` 下的 JVM 编译器核验和构建。
+
+将配套的逻辑接口、JVM 库和 `lym-stdlib-release.properties` 一同安装到 `$LYM_TOOLCHAIN/extensions/LymStdlib/0.1.0/`。如果手头只有本仓源码，以下命令将自然数幂包安装到一个新的版本目录。该安装只包含此次发布的包。 从 LymStdlib 仓库根目录执行。
+
+```sh
+release="$LYM_TOOLCHAIN/extensions/LymStdlib/0.1.0"
+mkdir -p "$release"
+"$LYM_TOOLCHAIN/bin/lymc" publish-jvm --stdlib-source . \
+  --main lym.math.nat.power.natPow \
+  --interface "$release/LymStdlib.lymlib" --jar "$release/LymStdlib.jar" \
+  stdlib/lym/math/nat/power/Basic.lymx
+```
+
+在自己的项目中，将以下一行加入 `lym.project`。通过 `import lym.math.nat.power.natPow` 可使用幂运算。
 
 ```text
 dependency stdlib LymStdlib "0.1.0"
+```
+
+```sh
+"$LYM_TOOLCHAIN/bin/lymc" check --project .
 ```
 
 ## 库内容

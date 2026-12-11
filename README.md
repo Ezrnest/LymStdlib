@@ -6,10 +6,27 @@ LymStdlib is an optional source library for [Lym](https://github.com/Ezrnest/Lym
 
 ## Use in a project
 
-Use the Lym 0.1.0 toolchain with JDK 28. After installing the published LymStdlib 0.1.0 interface and JVM library, select that release in `lym.project` and import the packages as ordinary Lym modules.
+Use the Lym 0.1.0 JVM toolchain with Valhalla JDK 28. Follow the [Lym installation guide](https://github.com/Ezrnest/Lym#build-and-install-from-source) and keep `JAVA_HOME` and `LYM_TOOLCHAIN` set. Use the JVM compiler from `LYM_TOOLCHAIN` to check and build projects that select the library.
+
+Install the matching logical interface, JVM library, and `lym-stdlib-release.properties` together under `$LYM_TOOLCHAIN/extensions/LymStdlib/0.1.0/`. If you only have this source checkout, the commands below install the natural-number power package into a new release directory. That installation contains only the packages published by the command. Run from the LymStdlib repository root.
+
+```sh
+release="$LYM_TOOLCHAIN/extensions/LymStdlib/0.1.0"
+mkdir -p "$release"
+"$LYM_TOOLCHAIN/bin/lymc" publish-jvm --stdlib-source . \
+  --main lym.math.nat.power.natPow \
+  --interface "$release/LymStdlib.lymlib" --jar "$release/LymStdlib.jar" \
+  stdlib/lym/math/nat/power/Basic.lymx
+```
+
+From the root of your own project, add this line to `lym.project`. The power package is available as `import lym.math.nat.power.natPow`.
 
 ```text
 dependency stdlib LymStdlib "0.1.0"
+```
+
+```sh
+"$LYM_TOOLCHAIN/bin/lymc" check --project .
 ```
 
 ## Library contents
