@@ -1,0 +1,62 @@
+package lym.math.algebra.fold.operations
+
+import lym.core.List
+import lym.collections.List.fold
+import lym.collections.listFoldCons
+import lym.collections.listFoldNil
+import lym.core.*
+import lym.math.algebra.Monoid
+import lym.math.algebra.Semigroup
+import lym.math.algebra.fold.monoidFold
+
+public inductive class FoldOperations<A: Type>(initial: A, step: A -> A -> A): Type
+
+public fun <A: Type> foldInitial(ops: FoldOperations<A>): A = when (ops) {
+    case FoldOperations(initial, step) => initial
+}
+
+public fun <A: Type> foldStep(ops: FoldOperations<A>): A -> A -> A = when (ops) {
+    case FoldOperations(initial, step) => step
+}
+
+public fun <A: Type> projectFoldOperations(context ctx: Monoid<A>): FoldOperations<A> =
+    FoldOperations<A>(ctx.identity, ctx.parent.op)
+
+public fun <A: Type> foldWithOperations(ops: FoldOperations<A>, xs: List<A>): A = when (ops) {
+    case FoldOperations(initial, step) => List.fold(xs, initial, step)
+}
+
+public theorem projectedFoldSame<A: Type>(context ctx: Monoid<A>, xs: List<A>):
+    foldWithOperations(projectFoldOperations(ctx), xs) == monoidFold(ctx, xs) by proof {
+    @exact(refl)
+}
+
+private theorem listFoldStepSame<A: Type>(xs: List<A>, left: A -> A -> A, right: A -> A -> A,
+    stepSame: (acc: A) -> (item: A) -> left(acc, item) == right(acc, item)):
+    (initial: A) -> List.fold(xs, initial, left) == List.fold(xs, initial, right) by proof {
+    @induct(xs) {
+        case List.nil => {
+            @intro(initial)
+            @rewrite(listFoldNil(initial, left))
+            @rewrite(listFoldNil(initial, right))
+            @exact(refl)
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(initial)
+            @rewrite(listFoldCons(head, tail, initial, left))
+            @rewrite(listFoldCons(head, tail, initial, right))
+            @rewrite(stepSame(initial, head))
+            @exact(ih(right(initial, head)))
+        }
+    }
+}
+
+// Independent data supplies its own initial value and method. Compare methods at every argument.
+public theorem independentFoldSame<A: Type>(context ctx: Monoid<A>, xs: List<A>,
+    initial: A, step: A -> A -> A, initialSame: initial == foldInitial(projectFoldOperations(ctx)),
+    stepSame: (acc: A) -> (item: A) -> step(acc, item) == foldStep(projectFoldOperations(ctx))(acc, item)):
+    foldWithOperations(FoldOperations<A>(initial, step), xs) == monoidFold(ctx, xs) by proof {
+    @rewrite(initialSame)
+    @exact(listFoldStepSame(xs, step, foldStep(projectFoldOperations(ctx)), stepSame)(
+        foldInitial(projectFoldOperations(ctx))))
+}

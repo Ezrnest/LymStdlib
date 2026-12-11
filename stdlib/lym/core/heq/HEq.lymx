@@ -1,0 +1,44 @@
+package lym.core.heq
+
+import lym.core.*
+
+universe u, v
+
+public inductive class HEq<A: Sort u, left: A, B: Sort u, right: B>: Prop {
+    case refl: HEq<A, left, A, left>
+}
+
+public theorem heqRefl<A: Sort u>(value: A): HEq<A, value, A, value> by proof {
+    @exact(HEq.refl<A, value>)
+}
+
+public theorem heqSym<A: Sort u, B: Sort u>(left: A, right: B, path: HEq<A, left, B, right>):
+    HEq<B, right, A, left> by proof {
+    when (path) { case HEq.refl => @exact(heqRefl(left)) }
+}
+
+public theorem heqTrans<A: Sort u, B: Sort u, C: Sort u>(left: A, middle: B, right: C,
+    first: HEq<A, left, B, middle>, second: HEq<B, middle, C, right>): HEq<A, left, C, right> by proof {
+    when (first) { case HEq.refl => { @intro(second) @exact(second) } }
+}
+
+public theorem typeEqOfHEq<A: Sort u, B: Sort u>(left: A, right: B, path: HEq<A, left, B, right>): A == B by proof {
+    when (path) { case HEq.refl => @exact(refl) }
+}
+
+public theorem heqOfEq<A: Sort u>(left: A, right: A, path: left == right): HEq<A, left, A, right> by proof {
+    when (path) { case Eq.refl(at) => @exact(heqRefl(at)) }
+}
+
+public theorem eqOfHEq<A: Sort u>(left: A, right: A, path: HEq<A, left, A, right>): left == right by proof {
+    when (path) { case HEq.refl => @assumption() }
+}
+
+public theorem castHEq<A: Sort u, B: Sort u>(path: A == B, value: A): HEq<B, cast(path, value), A, value> by proof {
+    when (path) { case Eq.refl(at) => { @intro(value) @exact(heqRefl<at>(value)) } }
+}
+
+public theorem transportHEq<A: Sort u>(B: A -> Sort v, left: A, right: A, path: left == right, value: B(left)):
+    HEq<B(right), transport(B, left, right, path, value), B(left), value> by proof {
+    when (path) { case Eq.refl(at) => { @intro(value) @exact(heqRefl<B(at)>(value)) } }
+}

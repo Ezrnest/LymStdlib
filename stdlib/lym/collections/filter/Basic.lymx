@@ -1,0 +1,176 @@
+package lym.collections.filter
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.bounded.*
+import lym.collections.*
+import lym.collections.search.*
+
+universe u
+
+public fun <A: Type u> listFilter(xs: List<A>, predicate: A -> Bool): List<A> #transparent = when (xs) {
+    case List.nil => List.nil<A>
+    case List.cons(head, tail) => when (predicate(head)) {
+        case true => List.cons<A>(head, listFilter<A>(tail, predicate))
+        case false => listFilter<A>(tail, predicate)
+    }
+}
+
+public theorem listFilterNil<A: Type u>(predicate: A -> Bool): listFilter(List.nil<A>, predicate) == List.nil<A> by proof { @exact(refl) }
+
+public theorem listFilterKeep<A: Type u>(head: A, tail: List<A>, predicate: A -> Bool, accepted: predicate(head) == true):
+    listFilter(List.cons<A>(head, tail), predicate) == List.cons<A>(head, listFilter(tail, predicate)) by proof {
+    @rewrite(accepted) @exact(refl)
+}
+
+public theorem listFilterDrop<A: Type u>(head: A, tail: List<A>, predicate: A -> Bool, rejected: predicate(head) == false):
+    listFilter(List.cons<A>(head, tail), predicate) == listFilter(tail, predicate) by proof {
+    @rewrite(rejected) @exact(refl)
+}
+
+public theorem listFilterMemberIff<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    (item: A) -> Iff<listMember(listFilter(xs, predicate), item), And<listMember(xs, item), predicate(item) == true>> by proof {
+    @induct(xs) {
+        case List.nil => {
+            @intro(item)
+            @have(forward, False -> And<False, predicate(item) == true>) { @intro(impossible) when (impossible) {} }
+            @exact(And(forward, { both: And<False, predicate(item) == true> -> andLeft(False, predicate(item) == true, both) }))
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(item)
+            @destruct(ih(item), And(toSelected, fromSelected))
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => {
+                    @rewrite(listFilterKeep(head, tail, predicate, accepted))
+                    @have(forward, listMember(List.cons<A>(head, listFilter(tail, predicate)), item) ->
+                        And<listMember(List.cons<A>(head, tail), item), predicate(item) == true>) {
+                        @intro(member)
+                        when (member) {
+                            case Or.inl(same) => {
+                                @have(good, predicate(item) == true) { @rewrite(same) @exact(accepted) }
+                                @exact(And(Or.inl<item == head, listMember(tail, item)>(same), good))
+                            }
+                            case Or.inr(inTail) => {
+                                @destruct(toSelected(inTail), And(inSource, good))
+                                @exact(And(Or.inr<item == head, listMember(tail, item)>(inSource), good))
+                            }
+                        }
+                    }
+                    @have(backward, And<listMember(List.cons<A>(head, tail), item), predicate(item) == true> ->
+                        listMember(List.cons<A>(head, listFilter(tail, predicate)), item)) {
+                        @intro(And(member, good))
+                        when (member) {
+                            case Or.inl(same) => @exact(Or.inl<item == head, listMember(listFilter(tail, predicate), item)>(same))
+                            case Or.inr(inTail) => @exact(Or.inr<item == head, listMember(listFilter(tail, predicate), item)>(fromSelected(And(inTail, good))))
+                        }
+                    }
+                    @exact(And(forward, backward))
+                }
+                case Or.inr(rejected) => {
+                    @rewrite(listFilterDrop(head, tail, predicate, rejected))
+                    @have(forward, listMember(listFilter(tail, predicate), item) ->
+                        And<listMember(List.cons<A>(head, tail), item), predicate(item) == true>) {
+                        @intro(member) @destruct(toSelected(member), And(inSource, good))
+                        @exact(And(Or.inr<item == head, listMember(tail, item)>(inSource), good))
+                    }
+                    @have(backward, And<listMember(List.cons<A>(head, tail), item), predicate(item) == true> ->
+                        listMember(listFilter(tail, predicate), item)) {
+                        @intro(And(member, good))
+                        when (member) {
+                            case Or.inl(same) => {
+                                @have(impossible, false == true) {
+                                    @exact(eqTrans(false, predicate(head), true, eqSym(predicate(head), false, rejected),
+                                        eqTrans(predicate(head), predicate(item), true, congrArg(predicate, head, item, eqSym(item, head, same)), good)))
+                                }
+                                when (impossible) {}
+                            }
+                            case Or.inr(inTail) => @exact(fromSelected(And(inTail, good)))
+                        }
+                    }
+                    @exact(And(forward, backward))
+                }
+            }
+        }
+    }
+}
+
+// Reuse the migrated bound-transport law to establish the output invariant.
+public theorem listFilterAll<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    BAll<A, { item: A -> listMember(listFilter(xs, predicate), item) },
+        { item: A, member: listMember(listFilter(xs, predicate), item) -> predicate(item) == true }> by proof {
+    @have(selected, (item: A) -> listMember(listFilter(xs, predicate), item) -> And<listMember(xs, item), predicate(item) == true>) {
+        @intro(item) @intro(member) @destruct(listFilterMemberIff(xs, predicate, item), And(forward, backward)) @exact(forward(member))
+    }
+    @exact(BAll.imp_left({ item: A -> listMember(listFilter(xs, predicate), item) },
+        { item: A -> And<listMember(xs, item), predicate(item) == true> }, { item: A -> predicate(item) == true }, selected,
+        { item: A, both: And<listMember(xs, item), predicate(item) == true> -> andRight(listMember(xs, item), predicate(item) == true, both) }))
+}
+
+public theorem listFilterExistsIff<A: Type u>(xs: List<A>, predicate: A -> Bool, Q: A -> Prop):
+    Iff<BEx<A, { item: A -> listMember(listFilter(xs, predicate), item) },
+            { item: A, member: listMember(listFilter(xs, predicate), item) -> Q(item) }>,
+        BEx<A, { item: A -> listMember(xs, item) },
+            { item: A, member: listMember(xs, item) -> And<predicate(item) == true, Q(item)> }>> by proof {
+    @have(forward, BEx<A, { item: A -> listMember(listFilter(xs, predicate), item) },
+            { item: A, member: listMember(listFilter(xs, predicate), item) -> Q(item) }> ->
+        BEx<A, { item: A -> listMember(xs, item) },
+            { item: A, member: listMember(xs, item) -> And<predicate(item) == true, Q(item)> }>) {
+        @intro(Exists(item, Exists(member, property)))
+        @destruct(listFilterMemberIff(xs, predicate, item), And(toSelected, fromSelected))
+        @destruct(toSelected(member), And(inSource, good)) @exact(Exists(item, Exists(inSource, And(good, property))))
+    }
+    @have(backward, BEx<A, { item: A -> listMember(xs, item) },
+            { item: A, member: listMember(xs, item) -> And<predicate(item) == true, Q(item)> }> ->
+        BEx<A, { item: A -> listMember(listFilter(xs, predicate), item) },
+            { item: A, member: listMember(listFilter(xs, predicate), item) -> Q(item) }>) {
+        @intro(Exists(item, Exists(member, And(good, property))))
+        @destruct(listFilterMemberIff(xs, predicate, item), And(toSelected, fromSelected))
+        @exact(Exists(item, Exists(fromSelected(And(member, good)), property)))
+    }
+    @exact(And(forward, backward))
+}
+
+// A relational specification also preserves order and repeated occurrences.
+// It describes the output independently of listFilter's definition.
+public fun <A: Type u> listFilterTrace(xs: List<A>, ys: List<A>, predicate: A -> Bool): Prop = when (xs) {
+    case List.nil => ys == List.nil<A>
+    case List.cons(head, tail) => Or<
+        And<predicate(head) == true, Exists<List<A>, { rest: List<A> -> And<ys == List.cons<A>(head, rest), listFilterTrace<A>(tail, rest, predicate)> }>>,
+        And<predicate(head) == false, listFilterTrace<A>(tail, ys, predicate)>>
+}
+
+public theorem listFilterTraceKeep<A: Type u>(head: A, tail: List<A>, rest: List<A>, predicate: A -> Bool,
+    accepted: predicate(head) == true, trace: listFilterTrace(tail, rest, predicate)):
+    listFilterTrace(List.cons<A>(head, tail), List.cons<A>(head, rest), predicate) by proof {
+    @exact(Or.inl<
+        And<predicate(head) == true, Exists<List<A>, { output: List<A> -> And<List.cons<A>(head, rest) == List.cons<A>(head, output), listFilterTrace(tail, output, predicate)> }>>,
+        And<predicate(head) == false, listFilterTrace(tail, List.cons<A>(head, rest), predicate)>>(
+            And(accepted, Exists(rest, And(eqRefl(List.cons<A>(head, rest)), trace)))))
+}
+
+public theorem listFilterTraceDrop<A: Type u>(head: A, tail: List<A>, rest: List<A>, predicate: A -> Bool,
+    rejected: predicate(head) == false, trace: listFilterTrace(tail, rest, predicate)):
+    listFilterTrace(List.cons<A>(head, tail), rest, predicate) by proof {
+    @exact(Or.inr<
+        And<predicate(head) == true, Exists<List<A>, { output: List<A> -> And<rest == List.cons<A>(head, output), listFilterTrace(tail, output, predicate)> }>>,
+        And<predicate(head) == false, listFilterTrace(tail, rest, predicate)>>(And(rejected, trace)))
+}
+
+public theorem listFilterTraceCorrect<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    listFilterTrace(xs, listFilter(xs, predicate), predicate) by proof {
+    @induct(xs) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => {
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => {
+                    @rewrite(listFilterKeep(head, tail, predicate, accepted))
+                    @exact(listFilterTraceKeep(head, tail, listFilter(tail, predicate), predicate, accepted, ih))
+                }
+                case Or.inr(rejected) => {
+                    @rewrite(listFilterDrop(head, tail, predicate, rejected))
+                    @exact(listFilterTraceDrop(head, tail, listFilter(tail, predicate), predicate, rejected, ih))
+                }
+            }
+        }
+    }
+}

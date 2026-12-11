@@ -1,0 +1,11 @@
+package lym.math.int.word.multiplication.checked
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.word.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.multiplication.*
+import lym.core.Nat.Succ
+
+public fun <width: Nat> wordMulChecked(left: SignedWord<width>, right: SignedWord<width>):
+    Result<SignedWord<width>, WordRangeFailure> #transparent = wordNarrowResult<width, Succ(width)>(wordMulWide(left, right))

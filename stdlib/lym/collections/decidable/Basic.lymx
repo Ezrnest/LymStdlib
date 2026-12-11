@@ -1,0 +1,107 @@
+package lym.collections.decidable
+
+import lym.logic.uniqueness.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.*
+import lym.collections.*
+import lym.collections.search.*
+
+universe u
+
+public type ListAny(A: Type u, xs: List<A>, P: A -> Prop) = Exists<A, { item: A -> And<listMember(xs, item), P(item)> }>
+public type ListAll(A: Type u, xs: List<A>, P: A -> Prop) = (item: A) -> listMember(xs, item) -> P(item)
+public type ListUnique(A: Type u, xs: List<A>, P: A -> Prop) = ExistsUnique<A, { item: A -> And<listMember(xs, item), P(item)> }>
+
+public theorem listMemberHead<A: Type u>(head: A, tail: List<A>): listMember(List.cons<A>(head, tail), head) by proof {
+    @exact(Or.inl<head == head, listMember(tail, head)>(eqRefl(head)))
+}
+
+public theorem listMemberTail<A: Type u>(head: A, tail: List<A>, item: A, member: listMember(tail, item)):
+    listMember(List.cons<A>(head, tail), item) by proof {
+    @exact(Or.inr<item == head, listMember(tail, item)>(member))
+}
+
+public theorem listAnyNilFalse<A: Type u>(P: A -> Prop): Not<ListAny<A, List.nil<A>, P>> by proof {
+    @intro(Exists(item, And(impossible, property))) when (impossible) {}
+}
+
+public theorem listAnyConsHead<A: Type u>(P: A -> Prop, head: A, tail: List<A>, property: P(head)):
+    ListAny<A, List.cons<A>(head, tail), P> by proof {
+    @exact(Exists(head, And(listMemberHead(head, tail), property)))
+}
+
+public theorem listAnyConsTail<A: Type u>(P: A -> Prop, head: A, tail: List<A>, witness: ListAny<A, tail, P>):
+    ListAny<A, List.cons<A>(head, tail), P> by proof {
+    @destruct(witness, Exists(item, And(member, property)))
+    @exact(Exists(item, And(listMemberTail(head, tail, item, member), property)))
+}
+
+public theorem listAnyConsFalse<A: Type u>(P: A -> Prop, head: A, tail: List<A>, noHead: Not<P(head)>, noTail: Not<ListAny<A, tail, P>>):
+    Not<ListAny<A, List.cons<A>(head, tail), P>> by proof {
+    @intro(Exists(item, And(member, property)))
+    when (member) {
+        case Or.inl(same) => {
+            @have(headProperty, P(head)) { @rewriteBack(same) @exact(property) }
+            @exact(noHead(headProperty))
+        }
+        case Or.inr(inTail) => @exact(noTail(Exists(item, And(inTail, property))))
+    }
+}
+
+public theorem listAllNil<A: Type u>(P: A -> Prop): ListAll<A, List.nil<A>, P> by proof {
+    @intro(item) @intro(impossible) when (impossible) {}
+}
+
+public theorem listAllCons<A: Type u>(P: A -> Prop, head: A, tail: List<A>, property: P(head), allTail: ListAll<A, tail, P>):
+    ListAll<A, List.cons<A>(head, tail), P> by proof {
+    @intro(item) @intro(member)
+    when (member) {
+        case Or.inl(same) => { @rewrite(same) @exact(property) }
+        case Or.inr(inTail) => @exact(allTail(item, inTail))
+    }
+}
+
+public theorem listAllHead<A: Type u>(P: A -> Prop, head: A, tail: List<A>, all: ListAll<A, List.cons<A>(head, tail), P>): P(head) by proof {
+    @exact(all(head, listMemberHead(head, tail)))
+}
+
+public theorem listAllTail<A: Type u>(P: A -> Prop, head: A, tail: List<A>, all: ListAll<A, List.cons<A>(head, tail), P>):
+    ListAll<A, tail, P> by proof {
+    @intro(item) @intro(member) @exact(all(item, listMemberTail(head, tail, item, member)))
+}
+
+public fun <A: Type u> listDecideAny(P: A -> Prop, decision: DecidablePred<A, P>, xs: List<A>): Decidable<ListAny<A, xs, P>> = when (xs) {
+    case List.nil => Decidable.isFalse<ListAny<A, List.nil<A>, P>>(listAnyNilFalse<A>(P))
+    case List.cons(head, tail) => when (decision(head)) {
+        case Decidable.isTrue(property) => Decidable.isTrue<ListAny<A, List.cons<A>(head, tail), P>>(listAnyConsHead(P, head, tail, property))
+        case Decidable.isFalse(noHead) => when (listDecideAny<A>(P, decision, tail)) {
+            case Decidable.isTrue(witness) => Decidable.isTrue<ListAny<A, List.cons<A>(head, tail), P>>(listAnyConsTail(P, head, tail, witness))
+            case Decidable.isFalse(noTail) => Decidable.isFalse<ListAny<A, List.cons<A>(head, tail), P>>(listAnyConsFalse(P, head, tail, noHead, noTail))
+        }
+    }
+}
+
+public fun <A: Type u> listDecideAll(P: A -> Prop, decision: DecidablePred<A, P>, xs: List<A>): Decidable<ListAll<A, xs, P>> = when (xs) {
+    case List.nil => Decidable.isTrue<ListAll<A, List.nil<A>, P>>(listAllNil<A>(P))
+    case List.cons(head, tail) => when (decision(head)) {
+        case Decidable.isFalse(noHead) => Decidable.isFalse<ListAll<A, List.cons<A>(head, tail), P>>(
+            { all: ListAll<A, List.cons<A>(head, tail), P> -> noHead(listAllHead(P, head, tail, all)) })
+        case Decidable.isTrue(property) => when (listDecideAll<A>(P, decision, tail)) {
+            case Decidable.isTrue(allTail) => Decidable.isTrue<ListAll<A, List.cons<A>(head, tail), P>>(listAllCons(P, head, tail, property, allTail))
+            case Decidable.isFalse(noTail) => Decidable.isFalse<ListAll<A, List.cons<A>(head, tail), P>>(
+                { all: ListAll<A, List.cons<A>(head, tail), P> -> noTail(listAllTail(P, head, tail, all)) })
+        }
+    }
+}
+
+public theorem listDecideAnyIff<A: Type u>(P: A -> Prop, decision: DecidablePred<A, P>, xs: List<A>):
+    Iff<decide(listDecideAny(P, decision, xs)) == true, ListAny<A, xs, P>> by proof {
+    @exact(decideTrueIff(ListAny<A, xs, P>, listDecideAny(P, decision, xs)))
+}
+
+public theorem listDecideAllIff<A: Type u>(P: A -> Prop, decision: DecidablePred<A, P>, xs: List<A>):
+    Iff<decide(listDecideAll(P, decision, xs)) == true, ListAll<A, xs, P>> by proof {
+    @exact(decideTrueIff(ListAll<A, xs, P>, listDecideAll(P, decision, xs)))
+}

@@ -1,0 +1,102 @@
+package lym.collections.map.indexed
+
+import lym.core.*
+import lym.core.Nat.Succ
+
+public fun natKeyPosition(left: Nat, right: Nat): KeyPosition = when (left) {
+    case Zero => when (right) {
+        case Zero => KeyPosition.same
+        case Succ(_) => KeyPosition.before
+    }
+    case Succ(earlier) => when (right) {
+        case Zero => KeyPosition.after
+        case Succ(later) => natKeyPosition(earlier, later)
+    }
+}
+
+private theorem natKeySelf(key: Nat): natKeyPosition(key, key) == KeyPosition.same by proof {
+    @induct(key) { case Zero => @exact(refl) case Succ(previous) with ih => @exact(ih) }
+}
+
+private theorem natKeySame(left: Nat): (right: Nat) -> natKeyPosition(left, right) == KeyPosition.same -> left == right by proof {
+    @induct(left) {
+        case Zero => {
+            @intro(right)
+            when (right) {
+                case Zero => { @intro(same) @exact(refl) }
+                case Succ(later) => { @intro(impossible) when (impossible) {} }
+            }
+        }
+        case Succ(earlier) with ih => {
+            @intro(right)
+            when (right) {
+                case Zero => { @intro(impossible) when (impossible) {} }
+                case Succ(later) => {
+                    @intro(same)
+                    @exact(congrArg({ n: Nat -> Succ(n) }, earlier, later, ih(later, same)))
+                }
+            }
+        }
+    }
+}
+
+private theorem natKeyReversed(left: Nat): (right: Nat) ->
+    natKeyPosition(right, left) == reversePosition(natKeyPosition(left, right)) by proof {
+    @induct(left) {
+        case Zero => {
+            @intro(right)
+            when (right) { case Zero => @exact(refl) case Succ(later) => @exact(refl) }
+        }
+        case Succ(earlier) with ih => {
+            @intro(right)
+            when (right) { case Zero => @exact(refl) case Succ(later) => @exact(ih(later)) }
+        }
+    }
+}
+
+private theorem natKeyBefore(left: Nat): (middle: Nat) -> (right: Nat) ->
+    natKeyPosition(left, middle) == KeyPosition.before -> natKeyPosition(middle, right) == KeyPosition.before ->
+    natKeyPosition(left, right) == KeyPosition.before by proof {
+    @induct(left) {
+        case Zero => {
+            @intro(middle)
+            when (middle) {
+                case Zero => { @intro(right) @intro(impossible) when (impossible) {} }
+                case Succ(mid) => {
+                    @intro(right)
+                    when (right) {
+                        case Zero => { @intro(first) @intro(impossible) when (impossible) {} }
+                        case Succ(last) => { @intro(first) @intro(second) @exact(refl) }
+                    }
+                }
+            }
+        }
+        case Succ(first) with ih => {
+            @intro(middle)
+            when (middle) {
+                case Zero => { @intro(right) @intro(impossible) when (impossible) {} }
+                case Succ(mid) => {
+                    @intro(right)
+                    when (right) {
+                        case Zero => { @intro(earlier) @intro(impossible) when (impossible) {} }
+                        case Succ(last) => @exact(ih(mid, last))
+                    }
+                }
+            }
+        }
+    }
+}
+
+public object NatKeyOrder: KeyOrder.{0}<Nat> {
+    public fun compare(left: Nat, right: Nat): KeyPosition = natKeyPosition(left, right)
+    public theorem self(key: Nat): compare(key, key) == KeyPosition.same by proof { @exact(natKeySelf(key)) }
+    public theorem sameIsEqual(left: Nat, right: Nat): compare(left, right) == KeyPosition.same -> left == right by proof {
+        @exact(natKeySame(left)(right))
+    }
+    public theorem reversed(left: Nat, right: Nat): compare(right, left) == reversePosition(compare(left, right)) by proof {
+        @exact(natKeyReversed(left)(right))
+    }
+    public theorem beforeTransitive(left: Nat, middle: Nat, right: Nat):
+        compare(left, middle) == KeyPosition.before -> compare(middle, right) == KeyPosition.before ->
+        compare(left, right) == KeyPosition.before by proof { @exact(natKeyBefore(left)(middle, right)) }
+}

@@ -1,0 +1,14 @@
+package lym.math.int.word.range.comparison
+
+import lym.math.int.word.*
+import lym.math.int.word.range.*
+import lym.core.Nat.Succ
+
+public fun <width: Nat> wordDecrementAboveZero(value: SignedWord<Succ(width)>): SignedWord<Succ(width)> #nothrow =
+    if (wordLess(wordZero(Succ(width)), value)) {
+        check { wordPositive(value) } by proof {
+            @have(positive, wordLess(wordZero(Succ(width)), value) == true) { @assumption() }
+            @exact(wordPositiveFromComparison(value, positive))
+        }
+        wordDecrementPositive(value)
+    } else value

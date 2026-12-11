@@ -1,0 +1,37 @@
+package lym.logic.uniqueness
+
+import lym.logic.*
+import lym.core.*
+
+universe u, v
+
+// Explicit evidence; this does not register or search for an instance.
+public type Subsingleton(A: Sort u) = (left: A) -> (right: A) -> left == right
+
+public theorem Subsingleton.elim<A: Sort u>(single: Subsingleton<A>, left: A, right: A): left == right by proof {
+    @exact(single(left, right))
+}
+
+public theorem subsingletonProp(P: Prop): Subsingleton<P> by proof {
+    @intro(left) @intro(right) @exact(refl)
+}
+
+public theorem subsingletonOfInjective<A: Sort u, B: Sort v>(f: A -> B,
+    injective: (left: A) -> (right: A) -> f(left) == f(right) -> left == right,
+    single: Subsingleton<B>): Subsingleton<A> by proof {
+    @intro(left) @intro(right)
+    @exact(injective(left, right, single(f(left), f(right))))
+}
+
+public theorem Subsingleton.forall₂_iff<A: Sort u>(single: Subsingleton<A>, P: A -> A -> Prop):
+    Iff<((left: A) -> (right: A) -> P(left, right)), ((value: A) -> P(value, value))> by proof {
+    @have(forward, ((left: A) -> (right: A) -> P(left, right)) -> (value: A) -> P(value, value)) {
+        @intro(all) @intro(value) @exact(all(value, value))
+    }
+    @have(backward, ((value: A) -> P(value, value)) -> (left: A) -> (right: A) -> P(left, right)) {
+        @intro(diagonal) @intro(left) @intro(right)
+        @rewrite(single(right, left))
+        @exact(diagonal(left))
+    }
+    @exact(And(forward, backward))
+}

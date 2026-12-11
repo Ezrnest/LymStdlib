@@ -1,0 +1,115 @@
+package lym.logic.laws
+
+import lym.logic.*
+
+universe u, v, w, z
+
+public theorem forallComm<A: Sort u, B: Sort v>(P: A -> B -> Prop):
+    Iff<((a: A) -> (b: B) -> P(a, b)), ((b: B) -> (a: A) -> P(a, b))> by proof {
+    @exact(And({ all: ((a: A) -> (b: B) -> P(a, b)), b: B, a: A -> all(a, b) },
+        { all: ((b: B) -> (a: A) -> P(a, b)), a: A, b: B -> all(b, a) }))
+}
+
+public theorem existsComm<A: Sort u, B: Sort v>(P: A -> B -> Prop):
+    Iff<Exists<A, { a: A -> Exists<B, { b: B -> P(a, b) }> }>,
+        Exists<B, { b: B -> Exists<A, { a: A -> P(a, b) }> }>> by proof {
+    @have(forward, Exists<A, { a: A -> Exists<B, { b: B -> P(a, b) }> }> ->
+        Exists<B, { b: B -> Exists<A, { a: A -> P(a, b) }> }>) {
+        @intro(Exists(a, Exists(b, property))) @exact(Exists(b, Exists(a, property)))
+    }
+    @have(backward, Exists<B, { b: B -> Exists<A, { a: A -> P(a, b) }> }> ->
+        Exists<A, { a: A -> Exists<B, { b: B -> P(a, b) }> }>) {
+        @intro(Exists(b, Exists(a, property))) @exact(Exists(a, Exists(b, property)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forall₂_comm<A: Sort u, C: Sort w>(B: A -> Sort v, D: C -> Sort z,
+    P: (a: A) -> B(a) -> (c: C) -> D(c) -> Prop):
+    Iff<((a: A) -> (b: B(a)) -> (c: C) -> (d: D(c)) -> P(a, b, c, d)),
+        ((c: C) -> (d: D(c)) -> (a: A) -> (b: B(a)) -> P(a, b, c, d))> by proof {
+    @exact(And(
+        { all: ((a: A) -> (b: B(a)) -> (c: C) -> (d: D(c)) -> P(a, b, c, d)), c: C, d: D(c), a: A, b: B(a) -> all(a, b, c, d) },
+        { all: ((c: C) -> (d: D(c)) -> (a: A) -> (b: B(a)) -> P(a, b, c, d)), a: A, b: B(a), c: C, d: D(c) -> all(c, d, a, b) }))
+}
+
+// Preserve the reference's deliberate Type restriction in this simp-oriented interface.
+public theorem imp_forall_iff<A: Type u>(P: Prop, Q: A -> Prop):
+    Iff<(P -> (x: A) -> Q(x)), ((x: A) -> P -> Q(x))> by proof {
+    @exact(forallComm({ h: P, x: A -> Q(x) }))
+}
+
+public theorem imp_forall_iff_forall(P: Prop, Q: P -> Prop):
+    Iff<(P -> (h: P) -> Q(h)), ((h: P) -> Q(h))> by proof {
+    @exact(And({ all: (P -> (h: P) -> Q(h)), h: P -> all(h, h) },
+        { all: ((h: P) -> Q(h)), ignored: P, h: P -> all(h) }))
+}
+
+public theorem exists_and_exists_comm<A: Sort u, B: Sort v>(P: A -> Prop, Q: B -> Prop):
+    Iff<And<Exists<A, P>, Exists<B, Q>>, Exists<A, { a: A -> Exists<B, { b: B -> And<P(a), Q(b)> }> }>> by proof {
+    @have(forward, And<Exists<A, P>, Exists<B, Q>> -> Exists<A, { a: A -> Exists<B, { b: B -> And<P(a), Q(b)> }> }>) {
+        @intro(And(Exists(a, pa), Exists(b, qb))) @exact(Exists(a, Exists(b, And(pa, qb))))
+    }
+    @have(backward, Exists<A, { a: A -> Exists<B, { b: B -> And<P(a), Q(b)> }> }> -> And<Exists<A, P>, Exists<B, Q>>) {
+        @intro(Exists(a, Exists(b, And(pa, qb)))) @exact(And(Exists(a, pa), Exists(b, qb)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem exists₂_comm<A: Sort u, C: Sort w>(B: A -> Sort v, D: C -> Sort z,
+    P: (a: A) -> B(a) -> (c: C) -> D(c) -> Prop):
+    Iff<Exists<A, { a: A -> Exists<B(a), { b: B(a) -> Exists<C, { c: C -> Exists<D(c), { d: D(c) -> P(a, b, c, d) }> }> }> }>,
+        Exists<C, { c: C -> Exists<D(c), { d: D(c) -> Exists<A, { a: A -> Exists<B(a), { b: B(a) -> P(a, b, c, d) }> }> }> }>> by proof {
+    @have(forward, Exists<A, { a: A -> Exists<B(a), { b: B(a) -> Exists<C, { c: C -> Exists<D(c), { d: D(c) -> P(a, b, c, d) }> }> }> }> ->
+        Exists<C, { c: C -> Exists<D(c), { d: D(c) -> Exists<A, { a: A -> Exists<B(a), { b: B(a) -> P(a, b, c, d) }> }> }> }>) {
+        @intro(Exists(a, Exists(b, Exists(c, Exists(d, property)))))
+        @exact(Exists(c, Exists(d, Exists(a, Exists(b, property)))))
+    }
+    @have(backward, Exists<C, { c: C -> Exists<D(c), { d: D(c) -> Exists<A, { a: A -> Exists<B(a), { b: B(a) -> P(a, b, c, d) }> }> }> }> ->
+        Exists<A, { a: A -> Exists<B(a), { b: B(a) -> Exists<C, { c: C -> Exists<D(c), { d: D(c) -> P(a, b, c, d) }> }> }> }>) {
+        @intro(Exists(c, Exists(d, Exists(a, Exists(b, property)))))
+        @exact(Exists(a, Exists(b, Exists(c, Exists(d, property)))))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forallAnd<A: Sort u>(P: A -> Prop, Q: A -> Prop):
+    Iff<((x: A) -> And<P(x), Q(x)>), And<((x: A) -> P(x)), ((x: A) -> Q(x))>> by proof {
+    @have(forward, ((x: A) -> And<P(x), Q(x)>) -> And<((x: A) -> P(x)), ((x: A) -> Q(x))>) {
+        @intro(all)
+        @exact(And({ x: A -> andLeft(P(x), Q(x), all(x)) }, { x: A -> andRight(P(x), Q(x), all(x)) }))
+    }
+    @have(backward, And<((x: A) -> P(x)), ((x: A) -> Q(x))> -> (x: A) -> And<P(x), Q(x)>) {
+        @intro(And(allP, allQ)) @intro(x) @exact(And(allP(x), allQ(x)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem existsOr<A: Sort u>(P: A -> Prop, Q: A -> Prop):
+    Iff<Exists<A, { x: A -> Or<P(x), Q(x)> }>, Or<Exists<A, P>, Exists<A, Q>>> by proof {
+    @have(forward, Exists<A, { x: A -> Or<P(x), Q(x)> }> -> Or<Exists<A, P>, Exists<A, Q>>) {
+        @intro(Exists(x, either))
+        when (either) {
+            case Or.inl(px) => @exact(Or.inl<Exists<A, P>, Exists<A, Q>>(Exists(x, px)))
+            case Or.inr(qx) => @exact(Or.inr<Exists<A, P>, Exists<A, Q>>(Exists(x, qx)))
+        }
+    }
+    @have(backward, Or<Exists<A, P>, Exists<A, Q>> -> Exists<A, { x: A -> Or<P(x), Q(x)> }>) {
+        @intro(either)
+        when (either) {
+            case Or.inl(left) => {
+                @destruct(left, Exists(x, px)) @exact(Exists(x, Or.inl<P(x), Q(x)>(px)))
+            }
+            case Or.inr(right) => {
+                @destruct(right, Exists(x, qx)) @exact(Exists(x, Or.inr<P(x), Q(x)>(qx)))
+            }
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem existsForallImp<A: Sort u, B: Sort v>(P: A -> B -> Prop,
+    witness: Exists<A, { a: A -> (b: B) -> P(a, b) }>): (b: B) -> Exists<A, { a: A -> P(a, b) }> by proof {
+    @intro(b)
+    @destruct(witness, Exists(a, all)) @exact(Exists(a, all(b)))
+}

@@ -1,0 +1,24 @@
+package lym.program.files.protocol
+
+import lym.collections.*
+import lym.collections.List.map
+import lym.core.*
+import lym.program.files.*
+import lym.program.files.ordered.*
+
+public class FileTraceFailure() : Exception("file trace does not match expected requests")
+
+public fun certifyFileTrace(expected: List<FileRequest>, receipts: List<FileReceipt>): List<FileReceipt>
+    #throws FileTraceFailure
+    #ensures { List.map(result, fileReceiptRequest) == expected } by proof { @assumption() }
+= {
+    val matches = fileTraceMatches(expected, receipts)
+    if (matches) {
+        check { List.map(receipts, fileReceiptRequest) == expected } by proof {
+            @have(accepted, matches == true) { @assumption() }
+            @exact(fileTraceMatchesSound(expected, receipts)(accepted))
+        }
+        return receipts
+    }
+    throw FileTraceFailure()
+}

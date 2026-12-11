@@ -1,0 +1,431 @@
+package lym.program.buffer.scoped
+
+import lym.collections.*
+import lym.collections.listBoundsOfSize
+import lym.collections.listSize
+import lym.collections.update.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.*
+import lym.math.nat.plus
+import lym.math.nat.plusSuccRight
+import lym.math.nat.plusZeroRight
+import lym.math.nat.compare.*
+import lym.math.nat.order.*
+import lym.program.buffer.*
+import lym.program.buffer.range.*
+import lym.core.String
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+// The continuation is checked with a fresh abstract scope. Its result can only be persistent data.
+public inductive class BufferScopeResult<R: Type>: Prop {
+    case bool: BufferScopeResult<Bool>
+    case nat: BufferScopeResult<Nat>
+    case text: BufferScopeResult<String>
+    case list<A: Type>(item: BufferScopeResult<A>): BufferScopeResult<List<A>>
+    case pair<A: Type, B: Type>(first: BufferScopeResult<A>, second: BufferScopeResult<B>):
+        BufferScopeResult<Pair<A, B>>
+    case result<A: Type, E: Type>(ok: BufferScopeResult<A>, error: BufferScopeResult<E>):
+        BufferScopeResult<Result<A, E>>
+}
+
+public inductive class ScopedHeap<A: Type, scope: Nat>: Type {
+    private case store(contents: BufferHeap<A>): ScopedHeap<A, scope>
+}
+
+public inductive class ScopedBuffer<A: Type, scope: Nat, length: Nat>: Type {
+    private case handle(index: Nat): ScopedBuffer<A, scope, length>
+}
+
+public fun <A: Type, R: Type> withBufferScope(safe: BufferScopeResult<R>,
+    run: (scope: Nat) -> ScopedHeap<A, scope> -> R): R =
+    run(Zero, ScopedHeap.store<A, Zero>([]))
+
+public fun <A: Type, scope: Nat> scopedHeapSnapshot(heap: ScopedHeap<A, scope>): BufferHeap<A> #transparent = when (heap) {
+    case ScopedHeap.store(contents) => contents
+}
+
+public fun <A: Type, scope: Nat, length: Nat> scopedBufferIndex(handle: ScopedBuffer<A, scope, length>): Nat = when (handle) {
+    case ScopedBuffer.handle(index) => index
+}
+
+public fun <A: Type, scope: Nat> scopedAllocate(heap: ScopedHeap<A, scope>, contents: List<A>):
+    Pair<ScopedBuffer<A, scope, listSize(contents)>, ScopedHeap<A, scope>> {
+    val allocation = bufferAllocate(scopedHeapSnapshot(heap), contents)
+    return (ScopedBuffer.handle<A, scope, listSize(contents)>(Pair.first(allocation)),
+        ScopedHeap.store<A, scope>(Pair.second(allocation)))
+}
+
+public inductive class BufferWindow<length: Nat, start: Nat, count: Nat>(
+    bounded: natLe(plus(start, count), length)): Type
+
+private fun <length: Nat, start: Nat, count: Nat> acceptedWindow(): BufferWindow<length, start, count>
+    #requires (accepted) { natLeBool(plus(start, count), length) == true }
+= BufferWindow<length, start, count>(natLeBoolTrue(plus(start, count), length, accepted))
+
+public fun checkBufferWindow(length: Nat, start: Nat, count: Nat): Option<BufferWindow<length, start, count>> =
+    if (natLeBool(plus(start, count), length))
+        Option.some<BufferWindow<length, start, count>>(acceptedWindow<length, start, count>())
+    else Option.none<BufferWindow<length, start, count>>
+
+public fun <length: Nat, start: Nat, count: Nat> windowCell(window: BufferWindow<length, start, count>, index: Nat):
+    BufferWindow<length, index, Succ(Zero)>
+    #requires { natLe(start, index) }
+    #requires (beforeEnd) { natLe(plus(index, 1), plus(start, count)) }
+= when (window) {
+    case BufferWindow(bounded) =>
+        BufferWindow<length, index, Succ(Zero)>(natLeTransitive(plus(index, 1), plus(start, count), length, beforeEnd, bounded))
+}
+
+public inductive class ScopedBufferFault: Type {
+    case absent(index: Nat): ScopedBufferFault
+    case shapeChanged(index: Nat): ScopedBufferFault
+}
+
+public inductive class ScopedBufferFailure<A: Type, scope: Nat>(state: ScopedHeap<A, scope>, fault: ScopedBufferFault): Type
+
+public type BufferSnapshot(A: Type, length: Nat) = Subtype<List<A>, { cells: List<A> -> listSize(cells) == length }>
+
+// Callers supply the actual heap and slot. The access token carries the bounds and shape evidence.
+public inductive class ScopedBufferAccess<A: Type, scope: Nat, heap: ScopedHeap<A, scope>, index: Nat, length: Nat>: Type {
+    private case checked(live: listInBounds(scopedHeapSnapshot(heap), index),
+        sized: listSize(listGet(scopedHeapSnapshot(heap), index, live)) == length):
+        ScopedBufferAccess<A, scope, heap, index, length>
+}
+
+private fun <A: Type, scope: Nat, heap: ScopedHeap<A, scope>, index: Nat, length: Nat>
+    acceptSize(live: listInBounds(scopedHeapSnapshot(heap), index)): ScopedBufferAccess<A, scope, heap, index, length>
+    #requires (accepted) { natEqual(listSize(listGet(scopedHeapSnapshot(heap), index, live)), length) == true }
+= ScopedBufferAccess.checked<A, scope, heap, index, length>(live,
+    natEqualSound(listSize(listGet(scopedHeapSnapshot(heap), index, live)), length, accepted))
+
+public fun <A: Type, scope: Nat> scopedOpen(heap: ScopedHeap<A, scope>, length: Nat, handle: ScopedBuffer<A, scope, length>):
+    Result<ScopedBufferAccess<A, scope, heap, scopedBufferIndex(handle), length>, ScopedBufferFailure<A, scope>> {
+    val objects = scopedHeapSnapshot(heap)
+    val index = scopedBufferIndex(handle)
+    return when (listIndexDecision(objects, index)) {
+        case Decidable.isFalse(_) =>
+            Result.err<ScopedBufferAccess<A, scope, heap, index, length>, ScopedBufferFailure<A, scope>>(
+                ScopedBufferFailure<A, scope>(heap, ScopedBufferFault.absent(index)))
+        case Decidable.isTrue(live) =>
+            if (natEqual(listSize(listGet(objects, index, live)), length))
+                Result.ok<ScopedBufferAccess<A, scope, heap, index, length>, ScopedBufferFailure<A, scope>>(
+                    acceptSize<A, scope, heap, index, length>(live))
+            else Result.err<ScopedBufferAccess<A, scope, heap, index, length>, ScopedBufferFailure<A, scope>>(
+                ScopedBufferFailure<A, scope>(heap, ScopedBufferFault.shapeChanged(index)))
+    }
+}
+
+public fun <A: Type, scope: Nat, length: Nat>
+    scopedSnapshot(heap: ScopedHeap<A, scope>, index: Nat, access: ScopedBufferAccess<A, scope, heap, index, length>):
+    BufferSnapshot<A, length> #transparent = when (access) {
+    case ScopedBufferAccess.checked(live, sized) =>
+        Subtype<List<A>, { cells: List<A> -> listSize(cells) == length }>(
+            listGet(scopedHeapSnapshot(heap), index, live), sized)
+}
+
+public fun <A: Type, length: Nat> bufferSnapshotCells(snapshot: BufferSnapshot<A, length>): List<A> #transparent = when (snapshot) {
+    case Subtype(contents, _) => contents
+}
+
+public theorem scopedSnapshotAt<A: Type, scope: Nat, heap: ScopedHeap<A, scope>, slot: Nat, length: Nat>(
+    access: ScopedBufferAccess<A, scope, heap, slot, length>):
+    listAtValue(scopedHeapSnapshot(heap), slot, bufferSnapshotCells(scopedSnapshot(heap, slot, access))) by proof {
+    when (access) {
+        case ScopedBufferAccess.checked(live, _) => @exact(listGetAt(scopedHeapSnapshot(heap), slot, live))
+    }
+}
+
+public theorem scopedSnapshotsAgree<A: Type, scope: Nat, heap: ScopedHeap<A, scope>, index: Nat, length: Nat>(
+    first: ScopedBufferAccess<A, scope, heap, index, length>, second: ScopedBufferAccess<A, scope, heap, index, length>):
+    scopedSnapshot(heap, index, first) == scopedSnapshot(heap, index, second) by proof {
+    when (first) {
+        case ScopedBufferAccess.checked(live, sized) => when (second) {
+            case ScopedBufferAccess.checked(otherLive, otherSized) => @exact(refl)
+        }
+    }
+}
+
+public type ScopedFrame(A: Type, scope: Nat, before: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>,
+    index: Nat, start: Nat, count: Nat, value: A) =
+    Exists<List<A>, { original: List<A> -> Exists<List<A>, { updated: List<A> ->
+        And<listAtValue(scopedHeapSnapshot(before), index, original),
+            And<sameExceptAt(scopedHeapSnapshot(before), scopedHeapSnapshot(after), index, updated),
+                bufferRangeFilled(original, updated, start, count, value)>> }> }>
+
+public inductive class ScopedUpdate<A: Type, scope: Nat, before: ScopedHeap<A, scope>, index: Nat,
+    length: Nat, start: Nat, count: Nat, value: A>(
+    after: ScopedHeap<A, scope>, access: ScopedBufferAccess<A, scope, after, index, length>,
+    frame: ScopedFrame<A, scope, before, after, index, start, count, value>): Type
+
+private theorem packageFrame<A: Type>(objects: BufferHeap<A>, index: Nat, start: Nat, count: Nat, value: A,
+    live: listInBounds(objects, index), changed: BufferHeap<A>, updated: List<A>,
+    replaced: sameExceptAt(objects, changed, index, updated),
+    range: bufferRangeFilled(listGet(objects, index, live), updated, start, count, value)):
+    Exists<List<A>, { original: List<A> -> Exists<List<A>, { result: List<A> ->
+        And<listAtValue(objects, index, original),
+            And<sameExceptAt(objects, changed, index, result), bufferRangeFilled(original, result, start, count, value)>> }> }>
+    by proof {
+    @exact(Exists(listGet(objects, index, live), Exists(updated, And(listGetAt(objects, index, live), And(replaced, range)))))
+}
+
+private theorem updatedSize<A: Type>(objects: BufferHeap<A>, index: Nat, length: Nat, contents: List<A>,
+    live: listInBounds(objects, index), at: listAtValue(objects, index, contents), sized: listSize(contents) == length):
+    listSize(listGet(objects, index, live)) == length by proof {
+    @rewrite(listAtUnique(objects, index, listGet(objects, index, live), contents, listGetAt(objects, index, live), at))
+    @exact(sized)
+}
+
+public fun <A: Type, scope: Nat, length: Nat>
+    scopedFill(heap: ScopedHeap<A, scope>, index: Nat, start: Nat, count: Nat,
+    access: ScopedBufferAccess<A, scope, heap, index, length>, window: BufferWindow<length, start, count>, value: A):
+    ScopedUpdate<A, scope, heap, index, length, start, count, value> = when (access) {
+    case ScopedBufferAccess.checked(live, sized) => when (window) {
+        case BufferWindow(bounded) => {
+            val objects = scopedHeapSnapshot(heap)
+            val contents = listGet(objects, index, live)
+            val bound = subst({ size: Nat -> natLe(plus(start, count), size) },
+                length, listSize(contents), eqSym(listSize(contents), length, sized), bounded)
+            val filled = bufferFillRange(contents, start, count, value, bound)
+            val changed = replaceAt(objects, Size(index), filled)
+            val frame = replaceAt.ensures(objects, Size(index), filled)
+            val written = bufferFillRangeSound(contents, start, count, value, bound)
+            val at = sameExceptAtTarget(objects, changed, index, filled, frame)
+            val liveNext = listAtBounds(changed, index, filled, at)
+            val lengthNext = eqTrans(listSize(filled), listSize(contents), length,
+                bufferRangeFilledSize(contents, filled, start, count, value, written), sized)
+            val next = ScopedHeap.store<A, scope>(changed)
+            val checked = ScopedBufferAccess.checked<A, scope, next, index, length>(liveNext,
+                updatedSize(changed, index, length, filled, liveNext, at, lengthNext))
+            return ScopedUpdate<A, scope, heap, index, length, start, count, value>(
+                next, checked, packageFrame(objects, index, start, count, value, live, changed, filled, frame, written))
+        }
+    }
+}
+
+// Commands carry an object slot, cell index and optional written value.
+// Events carry the actual object slot, cell index, write flag and observed value.
+public type BufferWindowCommand(A: Type) = Pair<Nat, Pair<Nat, Option<A>>>
+
+public type BufferWindowEvent(A: Type) = Pair<Nat, Pair<Nat, Pair<Bool, A>>>
+
+public type BufferWindowReport(A: Type) =
+    Pair<List<A>, Pair<BufferHeap<A>, Pair<List<BufferWindowEvent<A>>, Option<Nat>>>>
+
+public fun <A: Type> bufferWindowEvent(slot: Nat, cell: Nat, written: Bool, value: A): BufferWindowEvent<A> #transparent =
+    (slot, (cell, (written, value)))
+
+public fun <A: Type> bufferWindowCommand(target: Nat, cell: Nat, action: Option<A>): BufferWindowCommand<A> #transparent =
+    (target, (cell, action))
+
+public fun <A: Type> bufferWindowCommandTarget(command: BufferWindowCommand<A>): Nat #transparent = Pair.first(command)
+
+public fun <A: Type> bufferWindowCommandCell(command: BufferWindowCommand<A>): Nat #transparent = Pair.first(Pair.second(command))
+
+public type ScopedWindowFault(A: Type) = Pair<Nat, BufferWindowCommand<A>>
+
+public fun <A: Type> scopedWindowFault(ordinal: Nat, command: BufferWindowCommand<A>): ScopedWindowFault<A> #transparent =
+    (ordinal, command)
+
+public type WindowCommandAllowed(slot: Nat, start: Nat, count: Nat, target: Nat, cell: Nat) =
+    And<target == slot, And<natLe(start, cell), natLe(Succ(cell), plus(start, count))>>
+
+// Each accepted command consumes one list element and advances the ordinal; rejection consumes no access.
+public inductive class ScopedWindowHistory<A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat,
+    before: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>, events: List<BufferWindowEvent<A>>,
+    commands: List<BufferWindowCommand<A>>, ordinal: Nat, fault: Option<ScopedWindowFault<A>>>: Prop {
+    case end<initial: ScopedHeap<A, scope>, ordinal: Nat>:
+        ScopedWindowHistory<A, scope, slot, start, count, initial, initial, List.nil<BufferWindowEvent<A>>,
+            List.nil<BufferWindowCommand<A>>, ordinal, Option.none<ScopedWindowFault<A>>>
+    case reject<initial: ScopedHeap<A, scope>, ordinal: Nat, target: Nat, cell: Nat, action: Option<A>,
+        tail: List<BufferWindowCommand<A>>>(refused: Not<WindowCommandAllowed(slot, start, count, target, cell)>):
+        ScopedWindowHistory<A, scope, slot, start, count, initial, initial, List.nil<BufferWindowEvent<A>>,
+            List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, action), tail), ordinal,
+            Option.some<ScopedWindowFault<A>>(scopedWindowFault(ordinal, bufferWindowCommand(target, cell, action)))>
+    case read<initial: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>, length: Nat, target: Nat,
+        cell: Nat, value: A, remaining: List<BufferWindowEvent<A>>, tail: List<BufferWindowCommand<A>>, ordinal: Nat,
+        fault: Option<ScopedWindowFault<A>>>(
+        allowed: WindowCommandAllowed(slot, start, count, target, cell),
+        access: ScopedBufferAccess<A, scope, initial, slot, length>,
+        observed: listAtValue(bufferSnapshotCells(scopedSnapshot(initial, slot, access)), cell, value),
+        rest: ScopedWindowHistory<A, scope, slot, start, count, initial, after, remaining, tail, Succ(ordinal), fault>):
+        ScopedWindowHistory<A, scope, slot, start, count, initial, after,
+            List.cons<BufferWindowEvent<A>>(bufferWindowEvent(slot, cell, false, value), remaining),
+            List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, Option.none<A>), tail), ordinal, fault>
+    case write<initial: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>, target: Nat, cell: Nat,
+        value: A, next: ScopedHeap<A, scope>, remaining: List<BufferWindowEvent<A>>, tail: List<BufferWindowCommand<A>>,
+        ordinal: Nat, fault: Option<ScopedWindowFault<A>>>(
+        allowed: WindowCommandAllowed(slot, start, count, target, cell),
+        frame: ScopedFrame<A, scope, initial, next, slot, cell, Succ(Zero), value>,
+        rest: ScopedWindowHistory<A, scope, slot, start, count, next, after, remaining, tail, Succ(ordinal), fault>):
+        ScopedWindowHistory<A, scope, slot, start, count, initial, after,
+            List.cons<BufferWindowEvent<A>>(bufferWindowEvent(slot, cell, true, value), remaining),
+            List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, Option.some<A>(value)), tail), ordinal, fault>
+}
+
+public inductive class ScopedWindowRun<A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat, before: ScopedHeap<A, scope>,
+    commands: List<BufferWindowCommand<A>>, ordinal: Nat>(
+    after: ScopedHeap<A, scope>, events: List<BufferWindowEvent<A>>, fault: Option<ScopedWindowFault<A>>,
+    history: ScopedWindowHistory<A, scope, slot, start, count, before, after, events, commands, ordinal, fault>): Type
+
+private theorem windowNextIndex(index: Nat): plus(index, 1) == Succ(index) by proof {
+    @rewrite(plusSuccRight(index, Zero))
+    @rewrite(plusZeroRight(index))
+    @exact(refl)
+}
+
+private fun windowCommandDecision(slot: Nat, start: Nat, count: Nat, target: Nat, cell: Nat):
+    Decidable<WindowCommandAllowed(slot, start, count, target, cell)> {
+    val end = plus(start, count)
+    return decidableAnd(target == slot, And<natLe(start, cell), natLe(Succ(cell), end)>,
+        natDecidableEq(target, slot), decidableAnd(natLe(start, cell), natLe(Succ(cell), end),
+            decisionOfBool(natLe(start, cell), natLeBool(start, cell), natLeBoolIff(start, cell)),
+            decisionOfBool(natLe(Succ(cell), end), natLeBool(Succ(cell), end), natLeBoolIff(Succ(cell), end))))
+}
+
+private fun <length: Nat, slot: Nat, start: Nat, count: Nat, target: Nat, cell: Nat>
+    admittedWindowCell(window: BufferWindow<length, start, count>,
+    allowed: WindowCommandAllowed(slot, start, count, target, cell)): BufferWindow<length, cell, Succ(Zero)> {
+    val bounds = andRight(target == slot, And<natLe(start, cell), natLe(Succ(cell), plus(start, count))>, allowed)
+    val lower = andLeft(natLe(start, cell), natLe(Succ(cell), plus(start, count)), bounds)
+    val upper = andRight(natLe(start, cell), natLe(Succ(cell), plus(start, count)), bounds)
+    check { natLe(start, cell) } by proof { @exact(lower) }
+    check { natLe(plus(cell, 1), plus(start, count)) } by proof {
+        @rewrite(windowNextIndex(cell))
+        @exact(upper)
+    }
+    return windowCell(window, cell)
+}
+
+private fun <A: Type, length: Nat, cell: Nat> windowCellBounds(snapshot: BufferSnapshot<A, length>,
+    single: BufferWindow<length, cell, Succ(Zero)>): listInBounds(bufferSnapshotCells(snapshot), cell) =
+    when (snapshot) motive (current) { listInBounds(bufferSnapshotCells(current), cell) } {
+    case Subtype(contents, sized) => when (single) {
+        case BufferWindow(bounded) => {
+            val one = subst({ lower: Nat -> natLe(lower, length) }, plus(cell, 1), Succ(cell),
+                windowNextIndex(cell), bounded)
+            val valid = subst({ upper: Nat -> natLe(Succ(cell), upper) }, length, listSize(contents),
+                eqSym(listSize(contents), length, sized), one)
+            return listBoundsOfSize(contents, cell, valid)
+        }
+    }
+}
+
+private fun <A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat, before: ScopedHeap<A, scope>, length: Nat,
+    tail: List<BufferWindowCommand<A>>, ordinal: Nat>
+    prependWindowRead(target: Nat, cell: Nat, value: A, allowed: WindowCommandAllowed(slot, start, count, target, cell),
+    access: ScopedBufferAccess<A, scope, before, slot, length>,
+    observed: listAtValue(bufferSnapshotCells(scopedSnapshot(before, slot, access)), cell, value),
+    remaining: ScopedWindowRun<A, scope, slot, start, count, before, tail, Succ(ordinal)>):
+    ScopedWindowRun<A, scope, slot, start, count, before,
+        List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, Option.none<A>), tail), ordinal> = when (remaining) {
+        case ScopedWindowRun(after, events, fault, history) =>
+            ScopedWindowRun<A, scope, slot, start, count, before,
+                List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, Option.none<A>), tail), ordinal>(after,
+                List.cons<BufferWindowEvent<A>>(bufferWindowEvent(slot, cell, false, value), events), fault,
+                ScopedWindowHistory.read<A, scope, slot, start, count, before, after, length, target, cell, value, events,
+                    tail, ordinal, fault>(allowed, access, observed, history))
+    }
+
+private fun <A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat, before: ScopedHeap<A, scope>, next: ScopedHeap<A, scope>,
+    tail: List<BufferWindowCommand<A>>, ordinal: Nat>
+    prependWindowWrite(target: Nat, cell: Nat, value: A, allowed: WindowCommandAllowed(slot, start, count, target, cell),
+    frame: ScopedFrame<A, scope, before, next, slot, cell, Succ(Zero), value>,
+    remaining: ScopedWindowRun<A, scope, slot, start, count, next, tail, Succ(ordinal)>):
+    ScopedWindowRun<A, scope, slot, start, count, before,
+        List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, Option.some<A>(value)), tail), ordinal> = when (remaining) {
+        case ScopedWindowRun(after, events, fault, history) =>
+            ScopedWindowRun<A, scope, slot, start, count, before,
+                List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, Option.some<A>(value)), tail), ordinal>(after,
+                List.cons<BufferWindowEvent<A>>(bufferWindowEvent(slot, cell, true, value), events), fault,
+                ScopedWindowHistory.write<A, scope, slot, start, count, before, after, target, cell, value, next, events,
+                    tail, ordinal, fault>(allowed, frame, history))
+    }
+
+private fun <A: Type, scope: Nat, length: Nat>
+    runWindowHead(slot: Nat, start: Nat, count: Nat,
+    command: BufferWindowCommand<A>, rest: List<BufferWindowCommand<A>>, heap: ScopedHeap<A, scope>,
+    access: ScopedBufferAccess<A, scope, heap, slot, length>, window: BufferWindow<length, start, count>, ordinal: Nat,
+    proceed: (next: ScopedHeap<A, scope>) -> ScopedBufferAccess<A, scope, next, slot, length> ->
+        ScopedWindowRun<A, scope, slot, start, count, next, rest, Succ(ordinal)>):
+    ScopedWindowRun<A, scope, slot, start, count, heap, List.cons<BufferWindowCommand<A>>(command, rest), ordinal> =
+    when (command) motive (entry) {
+        ScopedWindowRun<A, scope, slot, start, count, heap, List.cons<BufferWindowCommand<A>>(entry, rest), ordinal>
+    } {
+        case Pair(target, address) => when (address) motive (detail) {
+            ScopedWindowRun<A, scope, slot, start, count, heap,
+                List.cons<BufferWindowCommand<A>>(Pair<Nat, Pair<Nat, Option<A>>>(target, detail), rest), ordinal>
+        } {
+            case Pair(cell, action) => when (windowCommandDecision(slot, start, count, target, cell)) {
+                case Decidable.isFalse(refused) => ScopedWindowRun<A, scope, slot, start, count, heap,
+                    List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, action), rest), ordinal>(
+                    heap, [], Option.some<ScopedWindowFault<A>>(scopedWindowFault(ordinal, bufferWindowCommand(target, cell, action))),
+                    ScopedWindowHistory.reject<A, scope, slot, start, count, heap, ordinal, target, cell, action, rest>(refused))
+                case Decidable.isTrue(allowed) => {
+                    val single = admittedWindowCell<length, slot, start, count, target, cell>(window, allowed)
+                    return when (action) motive (mode) {
+                        ScopedWindowRun<A, scope, slot, start, count, heap,
+                            List.cons<BufferWindowCommand<A>>(bufferWindowCommand(target, cell, mode), rest), ordinal>
+                    } {
+                        case Option.none => {
+                            val snapshot = scopedSnapshot(heap, slot, access)
+                            val contents = bufferSnapshotCells(snapshot)
+                            val valid = windowCellBounds(snapshot, single)
+                            val value = listGet(contents, cell, valid)
+                            return prependWindowRead<A, scope, slot, start, count, heap, length, rest, ordinal>(
+                                target, cell, value, allowed, access, listGetAt(contents, cell, valid), proceed(heap, access))
+                        }
+                        case Option.some(value) => when (scopedFill(heap, slot, cell, 1, access, single, value)) {
+                            case ScopedUpdate(next, nextAccess, frame) =>
+                                prependWindowWrite<A, scope, slot, start, count, heap, next, rest, ordinal>(
+                                    target, cell, value, allowed, frame, proceed(next, nextAccess))
+                        }
+                    }
+                }
+            }
+        }
+    }
+
+private fun <A: Type, scope: Nat, length: Nat>
+    runWindow(slot: Nat, start: Nat, count: Nat, commands: List<BufferWindowCommand<A>>, heap: ScopedHeap<A, scope>,
+    access: ScopedBufferAccess<A, scope, heap, slot, length>,
+    window: BufferWindow<length, start, count>, ordinal: Nat):
+    ScopedWindowRun<A, scope, slot, start, count, heap, commands, ordinal> =
+    when (commands) {
+        case List.nil => ScopedWindowRun<A, scope, slot, start, count, heap, List.nil<BufferWindowCommand<A>>, ordinal>(
+            heap, [], Option.none<ScopedWindowFault<A>>, ScopedWindowHistory.end<A, scope, slot, start, count, heap, ordinal>)
+        case List.cons(command, rest) => runWindowHead(slot, start, count, command, rest, heap, access, window, ordinal,
+            { next, nextAccess -> runWindow(slot, start, count, rest, next, nextAccess, window, Succ(ordinal)) })
+    }
+
+public fun <A: Type, scope: Nat, length: Nat>
+    scopedRunWindow(heap: ScopedHeap<A, scope>, slot: Nat, start: Nat, count: Nat,
+    commands: List<BufferWindowCommand<A>>, access: ScopedBufferAccess<A, scope, heap, slot, length>,
+    window: BufferWindow<length, start, count>): ScopedWindowRun<A, scope, slot, start, count, heap, commands, 1> =
+    runWindow(slot, start, count, commands, heap, access, window, 1)
+
+private fun <A: Type> scopedWindowFaultOrdinal(fault: Option<ScopedWindowFault<A>>): Option<Nat> = when (fault) {
+    case Option.none => Option.none<Nat>
+    case Option.some(failed) => Option.some<Nat>(Pair.first(failed))
+}
+
+// Zero reports a rejected entry. One-based faults identify the first rejected command.
+public fun <A: Type> bufferWindowReplay(objects: BufferHeap<A>, slot: Nat, start: Nat, count: Nat,
+    commands: List<BufferWindowCommand<A>>): BufferWindowReport<A> = when (listIndexDecision(objects, slot)) {
+    case Decidable.isFalse(_) => ([], (objects, ([], Option.some<Nat>(Zero))))
+    case Decidable.isTrue(live) => {
+        val entry = listGet(objects, slot, live)
+        val length = listSize(entry)
+        return when (checkBufferWindow(length, start, count)) {
+            case Option.none => (entry, (objects, ([], Option.some<Nat>(Zero))))
+            case Option.some(window) => {
+                val heap = ScopedHeap.store<A, Zero>(objects)
+                val access = ScopedBufferAccess.checked<A, Zero, heap, slot, length>(live, eqRefl(length))
+                return when (scopedRunWindow(heap, slot, start, count, commands, access, window)) {
+                    case ScopedWindowRun(after, trace, fault, _) => (entry, (scopedHeapSnapshot(after), (trace, scopedWindowFaultOrdinal(fault))))
+                }
+            }
+        }
+    }
+}

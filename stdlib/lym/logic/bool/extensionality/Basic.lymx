@@ -1,0 +1,56 @@
+package lym.logic.bool.extensionality
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.logic.extensionality.*
+
+// Preserve the original Prop equalities, rather than replacing them with Iff.
+public theorem Bool.eq_false_eq_not_eq_true(b: Bool): Not<b == true> == (b == false) by proof {
+    @exact(propExt(Not<b == true>, b == false, Bool.bool_iff_false(b)))
+}
+
+public theorem Bool.eq_true_eq_not_eq_false(b: Bool): Not<b == false> == (b == true) by proof {
+    @exact(propExt(Not<b == false>, b == true, boolNotEqFalseIffEqTrue(b)))
+}
+
+public theorem Bool.and_eq_true_eq_eq_true_and_eq_true(a: Bool, b: Bool):
+    (boolAnd(a, b) == true) == And<a == true, b == true> by proof {
+    @exact(propExt(boolAnd(a, b) == true, And<a == true, b == true>, boolAndTrueIff(a, b)))
+}
+
+public theorem Bool.or_eq_true_eq_eq_true_or_eq_true(a: Bool, b: Bool):
+    (boolOr(a, b) == true) == Or<a == true, b == true> by proof {
+    @exact(propExt(boolOr(a, b) == true, Or<a == true, b == true>, boolOrTrueIff(a, b)))
+}
+
+public theorem Bool.not_eq_true_eq_eq_false(a: Bool): (boolNot(a) == true) == (a == false) by proof {
+    @exact(propExt(boolNot(a) == true, a == false, boolNotTrueIff(a)))
+}
+
+public theorem Bool.and_eq_false_eq_eq_false_or_eq_false(a: Bool, b: Bool):
+    (boolAnd(a, b) == false) == Or<a == false, b == false> by proof {
+    @exact(propExt(boolAnd(a, b) == false, Or<a == false, b == false>, boolAndFalseIff(a, b)))
+}
+
+public theorem Bool.or_eq_false_eq_eq_false_and_eq_false(a: Bool, b: Bool):
+    (boolOr(a, b) == false) == And<a == false, b == false> by proof {
+    @exact(propExt(boolOr(a, b) == false, And<a == false, b == false>, boolOrFalseIff(a, b)))
+}
+
+public theorem Bool.not_eq_false_eq_eq_true(a: Bool): (boolNot(a) == false) == (a == true) by proof {
+    @exact(propExt(boolNot(a) == false, a == true, boolNotFalseIff(a)))
+}
+
+public theorem Bool.coe_false(): BoolProp<false> == False by proof {
+    @exact(propExt(BoolProp<false>, False, And(Bool.false_eq_true_eq_False(),
+        { impossible: False -> falseElim<BoolProp<false>>(impossible) })))
+}
+
+public theorem Bool.coe_true(): BoolProp<true> == True by proof {
+    @exact(propExt(BoolProp<true>, True, And({ same: BoolProp<true> -> True.intro },
+        { proof: True -> eqRefl(true) })))
+}
+
+public theorem Bool.coe_sort_false(): BoolProp<false> == False by proof { @exact(Bool.coe_false()) }
+public theorem Bool.coe_sort_true(): BoolProp<true> == True by proof { @exact(Bool.coe_true()) }

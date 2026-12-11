@@ -1,0 +1,45 @@
+package lym.math.int.word.spec.carry
+
+import lym.core.*
+import lym.math.nat.*
+
+public theorem wordRegroup(a: Nat, b: Nat, c: Nat, d: Nat):
+    plus(plus(a, b), plus(c, d)) == plus(plus(a, c), plus(b, d)) by proof {
+    @rewrite(plusAssoc(a, b, plus(c, d)))
+    @rewrite(plusCommMiddle(b, c, d))
+    @rewriteBack(plusAssoc(a, c, plus(b, d)))
+    @exact(refl)
+}
+
+// Combine the low-column equality with the invariant for the unprocessed tail.
+// The column inputs are single-bit values in use, and the tail inputs stand
+// for the whole higher part.
+private theorem wordCarryFoldStepForward(leftBit: Nat, rightBit: Nat, carry: Nat, digit: Nat, nextCarry: Nat,
+    leftTail: Nat, rightTail: Nat, upperOutput: Nat,
+    column: plus(plus(leftBit, rightBit), carry) == plus(digit, plus(nextCarry, nextCarry)),
+    higher: plus(plus(leftTail, rightTail), nextCarry) == upperOutput):
+    plus(plus(plus(leftBit, plus(leftTail, leftTail)), plus(rightBit, plus(rightTail, rightTail))), carry) ==
+        plus(digit, plus(upperOutput, upperOutput)) by proof {
+    @rewrite(wordRegroup(leftBit, plus(leftTail, leftTail), rightBit, plus(rightTail, rightTail)))
+    @rewrite(wordRegroup(leftTail, leftTail, rightTail, rightTail))
+    @rewrite(plusAssoc(plus(leftBit, rightBit), plus(plus(leftTail, rightTail), plus(leftTail, rightTail)), carry))
+    @rewrite(plusComm(plus(plus(leftTail, rightTail), plus(leftTail, rightTail)), carry))
+    @rewriteBack(plusAssoc(plus(leftBit, rightBit), carry, plus(plus(leftTail, rightTail), plus(leftTail, rightTail))))
+    @rewrite(column)
+    @rewrite(plusAssoc(digit, plus(nextCarry, nextCarry), plus(plus(leftTail, rightTail), plus(leftTail, rightTail))))
+    @rewrite(wordRegroup(nextCarry, nextCarry, plus(leftTail, rightTail), plus(leftTail, rightTail)))
+    @rewrite(plusComm(nextCarry, plus(leftTail, rightTail)))
+    @rewrite(higher)
+    @exact(refl)
+}
+
+public theorem wordCarryFoldStep(leftBit: Nat, rightBit: Nat, carry: Nat, digit: Nat, nextCarry: Nat,
+    leftTail: Nat, rightTail: Nat, upperOutput: Nat,
+    column: plus(plus(leftBit, rightBit), carry) == plus(digit, plus(nextCarry, nextCarry)),
+    higher: plus(plus(leftTail, rightTail), nextCarry) == upperOutput):
+    plus(digit, plus(upperOutput, upperOutput)) ==
+        plus(plus(plus(leftBit, plus(leftTail, leftTail)), plus(rightBit, plus(rightTail, rightTail))), carry) by proof {
+    @exact(eqSym(plus(plus(plus(leftBit, plus(leftTail, leftTail)), plus(rightBit, plus(rightTail, rightTail))), carry),
+        plus(digit, plus(upperOutput, upperOutput)),
+        wordCarryFoldStepForward(leftBit, rightBit, carry, digit, nextCarry, leftTail, rightTail, upperOutput, column, higher)))
+}

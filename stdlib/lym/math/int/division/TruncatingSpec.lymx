@@ -1,0 +1,66 @@
+package lym.math.int.division
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.boolXor
+import lym.math.int.*
+import lym.math.nat.*
+import lym.math.nat.division.*
+import lym.math.nat.divrem.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+private theorem signedMagnitudeValue(negative: Bool, absolute: Nat): intMagnitude(intWithSign(negative, absolute)) == absolute by proof {
+    when (negative) {
+        case false => @exact(refl)
+        case true => when (absolute) {
+            case Zero => @exact(refl)
+            case Succ(previous) => @exact(refl)
+        }
+    }
+}
+
+private theorem truncatingMagnitudeSplit(dividend: Int, divisor: Int):
+    (nonzero: Not<divisor == intZero>) -> intMagnitude(dividend) ==
+        plus(times(intMagnitude(divisor), Pair.first(intTruncatingMagnitudeParts(dividend, divisor, nonzero))),
+            Pair.second(intTruncatingMagnitudeParts(dividend, divisor, nonzero))) by proof {
+    when (divisor) {
+        case Int.NonNeg(value) => when (value) {
+            case Zero => { @intro(nonzero) when (nonzero(eqRefl(intZero))) {} }
+            case Succ(previous) => { @intro(nonzero) @exact(natDivRemSuccDecomposition(intMagnitude(dividend), previous)) }
+        }
+        case Int.NegSucc(previous) => { @intro(nonzero) @exact(natDivRemSuccDecomposition(intMagnitude(dividend), previous)) }
+    }
+}
+
+private theorem truncatingMagnitudeBound(dividend: Int, divisor: Int):
+    (nonzero: Not<divisor == intZero>) ->
+        natLe(Succ(Pair.second(intTruncatingMagnitudeParts(dividend, divisor, nonzero))), intMagnitude(divisor)) by proof {
+    when (divisor) {
+        case Int.NonNeg(value) => when (value) {
+            case Zero => { @intro(nonzero) when (nonzero(eqRefl(intZero))) {} }
+            case Succ(previous) => { @intro(nonzero) @exact(natRemainderBounded(intMagnitude(dividend), previous)) }
+        }
+        case Int.NegSucc(previous) => { @intro(nonzero) @exact(natRemainderBounded(intMagnitude(dividend), previous)) }
+    }
+}
+
+public theorem intTruncatingDivRemSpec(dividend: Int, divisor: Int, nonzero: Not<divisor == intZero>):
+    And<intMagnitude(dividend) ==
+        plus(times(intMagnitude(divisor), intMagnitude(Pair.first(intTruncatingDivRem(dividend, divisor, nonzero)))),
+            intMagnitude(Pair.second(intTruncatingDivRem(dividend, divisor, nonzero)))),
+        natLe(Succ(intMagnitude(Pair.second(intTruncatingDivRem(dividend, divisor, nonzero)))), intMagnitude(divisor))> by proof {
+    @have(split, intMagnitude(dividend) ==
+        plus(times(intMagnitude(divisor), intMagnitude(Pair.first(intTruncatingDivRem(dividend, divisor, nonzero)))),
+            intMagnitude(Pair.second(intTruncatingDivRem(dividend, divisor, nonzero))))) {
+        @rewrite(signedMagnitudeValue(boolXor(intIsNegative(dividend), intIsNegative(divisor)),
+            Pair.first(intTruncatingMagnitudeParts(dividend, divisor, nonzero))))
+        @rewrite(signedMagnitudeValue(intIsNegative(dividend), Pair.second(intTruncatingMagnitudeParts(dividend, divisor, nonzero))))
+        @exact(truncatingMagnitudeSplit(dividend, divisor, nonzero))
+    }
+    @have(bound, natLe(Succ(intMagnitude(Pair.second(intTruncatingDivRem(dividend, divisor, nonzero)))), intMagnitude(divisor))) {
+        @rewrite(signedMagnitudeValue(intIsNegative(dividend), Pair.second(intTruncatingMagnitudeParts(dividend, divisor, nonzero))))
+        @exact(truncatingMagnitudeBound(dividend, divisor, nonzero))
+    }
+    @exact(And(split, bound))
+}

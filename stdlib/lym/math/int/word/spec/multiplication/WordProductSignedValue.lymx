@@ -1,0 +1,86 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordNegatesOnlyToItselfAtZero<width: Nat>(bits: Vec<Bool, width>, zero: wordUnsigned(width, bits) == Zero):
+    wordNegateBits(bits) == bits by proof {
+    @have(allClear, bits == vecReplicate(width, false)) {
+        @exact(wordUnsignedZeroBits(width, bits, zero))
+    }
+    @have(unchanged, wordNegateBits(vecReplicate(width, false)) == bits) {
+        @rewrite(wordNegateZeroBits(width))
+        @exact(eqSym(bits, vecReplicate(width, false), allClear))
+    }
+    @exact(eqTrans(wordNegateBits(bits), wordNegateBits(vecReplicate(width, false)), bits,
+        congrArg({ value: Vec<Bool, width> -> wordNegateBits(value) }, bits, vecReplicate(width, false), allClear), unchanged))
+}
+
+private theorem wordProductSameWhenNegationFixed<width: Nat>(bits: Vec<Bool, Succ(width)>, fixed: wordNegateBits(bits) == bits):
+    wordApplyProductSign(bits, true) == wordApplyProductSign(bits, false) by proof {
+    @exact(congrArg({ value: Vec<Bool, Succ(width)> -> SignedWord<width>(wordDropHighest(width, value), vecLast(value)) },
+        wordNegateBits(bits), bits, fixed))
+}
+
+private theorem wordMagnitudeSignsAtZero(value: Nat, zero: value == Zero):
+    intSignedMagnitude(false, value) == intSignedMagnitude(true, value) by proof {
+    @rewrite(zero)
+    @exact(refl)
+}
+
+private theorem wordApplyProductSignNegativeZero<width: Nat>(bits: Vec<Bool, Succ(width)>, clear: vecLast(bits) == false,
+    valueZero: wordUnsigned(Succ(width), bits) == Zero):
+    wordInteger(wordApplyProductSign(bits, true)) == intSignedMagnitude(true, wordUnsigned(Succ(width), bits)) by proof {
+    @have(same, wordApplyProductSign(bits, true) == wordApplyProductSign(bits, false)) {
+        @exact(wordProductSameWhenNegationFixed(bits, wordNegatesOnlyToItselfAtZero(bits, valueZero)))
+    }
+    @have(positive, wordInteger(wordApplyProductSign(bits, false)) == intSignedMagnitude(false, wordUnsigned(Succ(width), bits))) {
+        @exact(wordApplyProductSignPositive(bits, clear))
+    }
+    @have(signsAgree, wordInteger(wordApplyProductSign(bits, false)) == intSignedMagnitude(true, wordUnsigned(Succ(width), bits))) {
+        @exact(eqTrans(wordInteger(wordApplyProductSign(bits, false)), intSignedMagnitude(false, wordUnsigned(Succ(width), bits)),
+            intSignedMagnitude(true, wordUnsigned(Succ(width), bits)), positive,
+            wordMagnitudeSignsAtZero(wordUnsigned(Succ(width), bits), valueZero)))
+    }
+    @exact(subst({ value: SignedWord<width> -> wordInteger(value) == intSignedMagnitude(true, wordUnsigned(Succ(width), bits)) },
+        wordApplyProductSign(bits, false), wordApplyProductSign(bits, true),
+        eqSym(wordApplyProductSign(bits, true), wordApplyProductSign(bits, false), same), signsAgree))
+}
+
+private theorem wordNatZeroOrPositive(value: Nat): Or<value == Zero, natLe(Succ(Zero), value)> by proof {
+    when (value) {
+        case Zero => @exact(Or.inl<Zero == Zero, natLe(Succ(Zero), Zero)>(eqRefl(Zero)))
+        case Succ(tail) => @exact(Or.inr<Succ(tail) == Zero, natLe(Succ(Zero), Succ(tail))>(True.intro))
+    }
+}
+
+public theorem wordApplyProductSignExact<width: Nat>(bits: Vec<Bool, Succ(width)>, negative: Bool):
+    natLe(Succ(wordUnsigned(Succ(width), bits)), wordWeight(width)) ->
+    wordInteger(wordApplyProductSign(bits, negative)) == intSignedMagnitude(negative, wordUnsigned(Succ(width), bits)) by proof {
+    when (negative) {
+        case false => {
+            @intro(fits)
+            @exact(wordApplyProductSignPositive(bits, wordEncodeProductSignFits(bits, fits)))
+        }
+        case true => {
+            @intro(fits)
+            when (wordNatZeroOrPositive(wordUnsigned(Succ(width), bits))) {
+                case Or.inl(zero) => @exact(wordApplyProductSignNegativeZero(bits, wordEncodeProductSignFits(bits, fits), zero))
+                case Or.inr(positive) => @exact(wordApplyProductSignNegativeNonzero(bits, positive, fits))
+            }
+        }
+    }
+}

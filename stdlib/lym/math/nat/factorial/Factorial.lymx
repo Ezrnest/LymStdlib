@@ -1,0 +1,39 @@
+package lym.math.nat.factorial
+
+import lym.math.nat.*
+import lym.math.nat.divisibility.*
+
+import lym.core.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public fun factorial(value: Nat): Nat #transparent =
+    when (value) {
+        case Zero => Succ(Zero)
+        case Succ(pred) => times(Succ(pred), factorial(pred))
+    }
+
+public fun factorialPred(value: Nat): Nat =
+    when (value) {
+        case Zero => Zero
+        case Succ(pred) => plus(factorialPred(pred), times(pred, Succ(factorialPred(pred))))
+    }
+
+public fun factorialPlusOne(value: Nat): Nat #transparent =
+    Succ(factorial(value))
+
+public theorem factorialZero(): factorial(Zero) == Succ(Zero) by proof {
+    @exact(refl)
+}
+
+public theorem factorialSucc(value: Nat): factorial(Succ(value)) == times(Succ(value), factorial(value)) by proof {
+    @exact(refl)
+}
+
+public theorem factorialPlusOneSpec(value: Nat): factorialPlusOne(value) == Succ(factorial(value)) by proof {
+    @exact(refl)
+}
+
+public theorem dividesFactorialSucc(value: Nat): Divides<Succ(value), factorial(Succ(value))> by proof {
+    @exact(Divides<Succ(value), factorial(Succ(value))>(factorial(value), factorialSucc(value)))
+}

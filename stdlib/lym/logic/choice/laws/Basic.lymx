@@ -1,0 +1,25 @@
+package lym.logic.choice.laws
+
+import lym.logic.*
+import lym.core.*
+import lym.logic.choice.*
+
+universe u
+
+// Eliminate Exists only into Prop. The data witness remains inside Nonempty.
+public theorem nonemptySubtypeOfExists<A: Sort u>(P: A -> Prop, witness: Exists<A, P>):
+    Nonempty<Subtype<A, P>> by proof {
+    @destruct(witness, Exists(value, property))
+    @exact(Nonempty<Subtype<A, P>>(Subtype<A, P>(value, property)))
+}
+
+// The single explicit choice axiom supplies the Subtype value.
+public fun <A: Sort u> indefiniteDescription(P: A -> Prop, witness: Exists<A, P>): Subtype<A, P> #transparent =
+    typeChoice<Subtype<A, P>>(nonemptySubtypeOfExists(P, witness))
+
+public fun <A: Sort u> choose(P: A -> Prop, witness: Exists<A, P>): A #transparent =
+    Subtype.value(indefiniteDescription(P, witness))
+
+public theorem chooseSpec<A: Sort u>(P: A -> Prop, witness: Exists<A, P>): P(choose(P, witness)) by proof {
+    @exact(Subtype.property(indefiniteDescription(P, witness)))
+}

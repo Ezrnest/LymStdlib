@@ -1,0 +1,36 @@
+package lym.math.int.word.spec.product.failure
+
+import lym.collections.*
+import lym.core.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.multiplication.checked.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.conversion.failure.*
+import lym.math.int.word.spec.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+private theorem wordMulCheckedErrorBound<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, error: WordRangeFailure):
+    wordMulChecked(left, right) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowErrorBound(width, error, intMul(wordInteger(left), wordInteger(right))) by proof {
+    @intro(rejected)
+    @exact(wordNarrowResultErrorBound<width, Succ(width)>(wordMulWide(left, right),
+        intMul(wordInteger(left), wordInteger(right)), error, wordMulWideExact(left, right), rejected))
+}
+
+public theorem wordMulCheckedAbove<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordMulChecked(left, right) == Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.above) ->
+    natLe(wordWeight(width), intPositivePart(intMul(wordInteger(left), wordInteger(right)))) by proof {
+    @exact(wordMulCheckedErrorBound(left, right, WordRangeFailure.above))
+}
+
+public theorem wordMulCheckedBelow<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordMulChecked(left, right) == Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.below) ->
+    natLe(Succ(wordWeight(width)), intNegativePart(intMul(wordInteger(left), wordInteger(right)))) by proof {
+    @exact(wordMulCheckedErrorBound(left, right, WordRangeFailure.below))
+}

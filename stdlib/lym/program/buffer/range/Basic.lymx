@@ -1,0 +1,130 @@
+package lym.program.buffer.range
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.listSize
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+
+universe u
+
+public fun <A: Type u> bufferRangeFilled(before: List<A>, after: List<A>, start: Nat, count: Nat, value: A): Prop #transparent =
+    when (before) {
+        case List.nil => when (start) {
+            case Zero => when (count) {
+                case Zero => after == List.nil<A>
+                case Succ(rest) => False
+            }
+            case Succ(skip) => False
+        }
+        case List.cons(head, tail) => when (start) {
+            case Zero => when (count) {
+                case Zero => after == List.cons<A>(head, tail)
+                case Succ(rest) => when (after) {
+                    case List.nil => False
+                    case List.cons(newHead, newTail) =>
+                        And<newHead == value, bufferRangeFilled(tail, newTail, Zero, rest, value)>
+                }
+            }
+            case Succ(skip) => when (after) {
+                case List.nil => False
+                case List.cons(newHead, newTail) =>
+                    And<newHead == head, bufferRangeFilled(tail, newTail, skip, count, value)>
+            }
+        }
+    }
+
+public fun <A: Type u> bufferFillRange(contents: List<A>, start: Nat, count: Nat, value: A,
+    bounded: natLe(plus(start, count), listSize(contents))): List<A> #transparent =
+    when (contents) {
+        case List.nil => List.nil<A>
+        case List.cons(head, tail) => when (start) {
+            case Zero => when (count) {
+                case Zero => contents
+                case Succ(rest) => List.cons<A>(value, bufferFillRange(tail, Zero, rest, value, bounded))
+            }
+            case Succ(skip) => List.cons<A>(head, bufferFillRange(tail, skip, count, value, bounded))
+        }
+    }
+
+public theorem bufferFillRangeSound<A: Type u>(contents: List<A>):
+    (start: Nat) -> (count: Nat) -> (value: A) -> (bounded: natLe(plus(start, count), listSize(contents))) ->
+    bufferRangeFilled(contents, bufferFillRange(contents, start, count, value, bounded), start, count, value) by proof {
+    @induct(contents) {
+        case List.nil => {
+            @intro(start) when (start) {
+                case Zero => {
+                    @intro(count) when (count) {
+                        case Zero => { @intro(value) @intro(bounded) @exact(refl) }
+                        case Succ(rest) => { @intro(value) @intro(impossible) @exact(impossible) }
+                    }
+                }
+                case Succ(skip) => { @intro(count) @intro(value) @intro(impossible) @exact(impossible) }
+            }
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(start) when (start) {
+                case Zero => {
+                    @intro(count) when (count) {
+                        case Zero => { @intro(value) @intro(bounded) @exact(refl) }
+                        case Succ(rest) => {
+                            @intro(value) @intro(bounded)
+                            @exact(And(eqRefl(value), ih(Zero, rest, value, bounded)))
+                        }
+                    }
+                }
+                case Succ(skip) => {
+                    @intro(count) @intro(value) @intro(bounded)
+                    @exact(And(eqRefl(head), ih(skip, count, value, bounded)))
+                }
+            }
+        }
+    }
+}
+
+public theorem bufferRangeFilledSize<A: Type u>(before: List<A>):
+    (after: List<A>) -> (start: Nat) -> (count: Nat) -> (value: A) ->
+    bufferRangeFilled(before, after, start, count, value) -> listSize(after) == listSize(before) by proof {
+    @induct(before) {
+        case List.nil => {
+            @intro(after) @intro(start) when (start) {
+                case Zero => {
+                    @intro(count) when (count) {
+                        case Zero => { @intro(value) @intro(same) @rewrite(same) @exact(refl) }
+                        case Succ(rest) => { @intro(value) @intro(impossible) when (impossible) {} }
+                    }
+                }
+                case Succ(skip) => { @intro(count) @intro(value) @intro(impossible) when (impossible) {} }
+            }
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(after) @intro(start) when (start) {
+                case Zero => {
+                    @intro(count) when (count) {
+                        case Zero => { @intro(value) @intro(same) @rewrite(same) @exact(refl) }
+                        case Succ(rest) => {
+                            @intro(value) when (after) {
+                                case List.nil => { @intro(impossible) when (impossible) {} }
+                                case List.cons(newHead, newTail) => {
+                                    @intro(changed) @destruct(changed, And(written, related))
+                                    @rewrite(ih(newTail, Zero, rest, value, related)) @exact(refl)
+                                }
+                            }
+                        }
+                    }
+                }
+                case Succ(skip) => {
+                    @intro(count) @intro(value) when (after) {
+                        case List.nil => { @intro(impossible) when (impossible) {} }
+                        case List.cons(newHead, newTail) => {
+                            @intro(changed) @destruct(changed, And(kept, related))
+                            @rewrite(ih(newTail, skip, count, value, related)) @exact(refl)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,95 @@
+package lym.collections.aggregates
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+public fun natRangeFrom(start: Nat, count: Nat): List<Nat> #transparent = when (count) {
+    case Zero => List.nil<Nat>
+    case Succ(previous) => List.cons<Nat>(start, natRangeFrom(Succ(start), previous))
+}
+
+public fun natRangeValues(start: Nat, end: Nat): List<Nat> #transparent = natRangeFrom(start, minus(end, start))
+
+public fun rangeValues(range: NatRange): List<Nat> = natRangeValues(range.start, range.end)
+
+private theorem natRangeFromSize(count: Nat): (start: Nat) -> listSize(natRangeFrom(start, count)) == count by proof {
+    @induct(count) {
+        case Zero => { @intro(start) @exact(refl) }
+        case Succ(previous) with ih => { @intro(start) @rewrite(ih(Succ(start))) @exact(refl) }
+    }
+}
+
+public theorem natRangeValuesSize(start: Nat, end: Nat):
+    listSize(natRangeValues(start, end)) == minus(end, start) by proof { @exact(natRangeFromSize(minus(end, start), start)) }
+
+public theorem natRangeEmpty(start: Nat, end: Nat, reversed: natLe(end, start)):
+    natRangeValues(start, end) == List.nil<Nat> by proof { @rewrite(natMinusOfLe(end, start, reversed)) @exact(refl) }
+
+public theorem natRangeSame(value: Nat): natRangeValues(value, value) == List.nil<Nat> by proof {
+    @exact(natRangeEmpty(value, value, natLeReflexive(value)))
+}
+
+private theorem natRangeFromAt(count: Nat):
+    (start: Nat) -> (index: Nat) -> (value: Nat) -> listAtValue(natRangeFrom(start, count), index, value) -> value == plus(start, index) by proof {
+    @induct(count) {
+        case Zero => { @intro(start) @intro(index) @intro(value) @intro(impossible) when (impossible) {} }
+        case Succ(previous) with ih => {
+            @intro(start) @intro(index) when (index) {
+                case Zero => { @intro(value) @intro(same) @rewrite(plusZeroRight(start)) @exact(same) }
+                case Succ(previousIndex) => {
+                    @intro(value) @intro(at)
+                    @rewrite(plusSuccRight(start, previousIndex))
+                    @exact(ih(Succ(start), previousIndex, value, at))
+                }
+            }
+        }
+    }
+}
+
+public theorem natRangeAt(start: Nat, end: Nat, index: Nat, value: Nat,
+    at: listAtValue(natRangeValues(start, end), index, value)): value == plus(start, index) by proof {
+    @exact(natRangeFromAt(minus(end, start), start, index, value, at))
+}
+
+private theorem natRangeFromUpperBound(count: Nat):
+    (start: Nat) -> (index: Nat) -> listInBounds(natRangeFrom(start, count), index) ->
+    natLe(Succ(plus(start, index)), plus(start, count)) by proof {
+    @induct(count) {
+        case Zero => { @intro(start) @intro(index) @intro(impossible) when (impossible) {} }
+        case Succ(previous) with ih => {
+            @intro(start) @intro(index) when (index) {
+                case Zero => {
+                    @intro(valid)
+                    @rewrite(plusZeroRight(start)) @rewrite(plusSuccRight(start, previous))
+                    @exact(natLePlusPrefix(start, previous))
+                }
+                case Succ(previousIndex) => {
+                    @intro(valid)
+                    @rewrite(plusSuccRight(start, previousIndex)) @rewrite(plusSuccRight(start, previous))
+                    @exact(ih(Succ(start), previousIndex, valid))
+                }
+            }
+        }
+    }
+}
+
+public theorem natRangeBounds(start: Nat, end: Nat, index: Nat, value: Nat,
+    at: listAtValue(natRangeValues(start, end), index, value)):
+    And<natLe(start, value), natLe(Succ(value), end)> by proof {
+    @have(valid, listInBounds(natRangeValues(start, end), index)) { @exact(listAtBounds(natRangeValues(start, end), index, value, at)) }
+    @have(indexBound, natLe(Succ(index), minus(end, start))) {
+        @rewriteBack(natRangeValuesSize(start, end)) @exact(listSizeOfBounds(natRangeValues(start, end), index, valid))
+    }
+    @have(startBound, natLe(start, end)) { @exact(natLeOfPositiveMinus(start, end, index, indexBound)) }
+    @have(same, value == plus(start, index)) { @exact(natRangeAt(start, end, index, value, at)) }
+    @have(lower, natLe(start, value)) { @rewrite(same) @exact(natLePlusPrefix(start, index)) }
+    @have(upper, natLe(Succ(value), end)) {
+        @rewrite(same) @rewriteBack(natAddMinusCancelLeft(start, end, startBound))
+        @exact(natRangeFromUpperBound(minus(end, start), start, index, valid))
+    }
+    @exact(And(lower, upper))
+}

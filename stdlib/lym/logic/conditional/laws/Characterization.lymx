@@ -1,0 +1,81 @@
+package lym.logic.conditional.laws
+import lym.logic.decidable.*
+
+import lym.core.*
+import lym.logic.*
+
+universe u
+
+public theorem dite_property_iff_or<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: Not<P> -> A, R: A -> Prop):
+    Iff<R(dite(P, decision, yes, no)), Or<Exists<P, { h: P -> R(yes(h)) }>, Exists<Not<P>, { h: Not<P> -> R(no(h)) }>>> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => {
+            @have(forward, R(yes(proof)) -> Or<Exists<P, { h: P -> R(yes(h)) }>, Exists<Not<P>, { h: Not<P> -> R(no(h)) }>>) {
+                @intro(property) @exact(Or.inl<Exists<P, { h: P -> R(yes(h)) }>, Exists<Not<P>, { h: Not<P> -> R(no(h)) }>>(Exists(proof, property)))
+            }
+            @have(backward, Or<Exists<P, { h: P -> R(yes(h)) }>, Exists<Not<P>, { h: Not<P> -> R(no(h)) }>> -> R(yes(proof))) {
+                @intro(either) when (either) {
+                    case Or.inl(Exists(other, property)) => @exact(property)
+                    case Or.inr(Exists(refutation, property)) => { @have(impossible, False) { @exact(refutation(proof)) } when (impossible) {} }
+                }
+            }
+            @exact(And(forward, backward))
+        }
+        case Decidable.isFalse(refutation) => {
+            @have(forward, R(no(refutation)) -> Or<Exists<P, { h: P -> R(yes(h)) }>, Exists<Not<P>, { h: Not<P> -> R(no(h)) }>>) {
+                @intro(property) @exact(Or.inr<Exists<P, { h: P -> R(yes(h)) }>, Exists<Not<P>, { h: Not<P> -> R(no(h)) }>>(Exists(refutation, property)))
+            }
+            @have(backward, Or<Exists<P, { h: P -> R(yes(h)) }>, Exists<Not<P>, { h: Not<P> -> R(no(h)) }>> -> R(no(refutation))) {
+                @intro(either) when (either) {
+                    case Or.inl(Exists(proof, property)) => { @have(impossible, False) { @exact(refutation(proof)) } when (impossible) {} }
+                    case Or.inr(Exists(other, property)) => @exact(property)
+                }
+            }
+            @exact(And(forward, backward))
+        }
+    }
+}
+
+public theorem dite_property_iff_and<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: Not<P> -> A, R: A -> Prop):
+    Iff<R(dite(P, decision, yes, no)), And<(h: P) -> R(yes(h)), (h: Not<P>) -> R(no(h))>> by proof {
+    @have(forward, R(dite(P, decision, yes, no)) -> And<(h: P) -> R(yes(h)), (h: Not<P>) -> R(no(h))>) {
+        @intro(property)
+        @have(positive, (h: P) -> R(yes(h))) { @intro(h) @rewriteBack(dif_pos(P, decision, yes, no, h)) @exact(property) }
+        @have(negative, (h: Not<P>) -> R(no(h))) { @intro(h) @rewriteBack(dif_neg(P, decision, yes, no, h)) @exact(property) }
+        @exact(And(positive, negative))
+    }
+    @have(backward, And<(h: P) -> R(yes(h)), (h: Not<P>) -> R(no(h))> -> R(dite(P, decision, yes, no))) {
+        @intro(And(positive, negative)) @exact(dite_spec(P, decision, yes, no, R, positive, negative))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem ite_property_iff_or<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A, R: A -> Prop):
+    Iff<R(ite(P, decision, yes, no)), Or<And<P, R(yes)>, And<Not<P>, R(no)>>> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => {
+            @have(forward, R(yes) -> Or<And<P, R(yes)>, And<Not<P>, R(no)>>) {
+                @intro(property) @exact(Or.inl<And<P, R(yes)>, And<Not<P>, R(no)>>(And(proof, property)))
+            }
+            @have(backward, Or<And<P, R(yes)>, And<Not<P>, R(no)>> -> R(yes)) {
+                @intro(either) when (either) {
+                    case Or.inl(And(other, property)) => @exact(property)
+                    case Or.inr(And(refutation, property)) => { @have(impossible, False) { @exact(refutation(proof)) } when (impossible) {} }
+                }
+            }
+            @exact(And(forward, backward))
+        }
+        case Decidable.isFalse(refutation) => {
+            @have(forward, R(no) -> Or<And<P, R(yes)>, And<Not<P>, R(no)>>) {
+                @intro(property) @exact(Or.inr<And<P, R(yes)>, And<Not<P>, R(no)>>(And(refutation, property)))
+            }
+            @have(backward, Or<And<P, R(yes)>, And<Not<P>, R(no)>> -> R(no)) {
+                @intro(either) when (either) {
+                    case Or.inl(And(proof, property)) => { @have(impossible, False) { @exact(refutation(proof)) } when (impossible) {} }
+                    case Or.inr(And(other, property)) => @exact(property)
+                }
+            }
+            @exact(And(forward, backward))
+        }
+    }
+}

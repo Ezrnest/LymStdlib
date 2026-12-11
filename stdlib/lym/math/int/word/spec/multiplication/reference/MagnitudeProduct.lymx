@@ -1,0 +1,29 @@
+package lym.math.int.word.spec.multiplication.reference
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+public theorem wordMulMagnitudeAsProduct<width: Nat>(left: Vec<Bool, width>, right: Vec<Bool, width>, a: Bool, b: Bool):
+    intSignedMagnitude(boolXor(a, b), times(wordUnsigned(Succ(width), wordMagnitude(right, b)),
+        wordUnsigned(Succ(plus(width, Succ(width))), wordZeroExtendBits(Succ(width), Succ(width), wordMagnitude(left, a)))) ) ==
+        intMul(wordInteger(SignedWord<width>(left, a)), wordInteger(SignedWord<width>(right, b))) by proof {
+    @exact(intMulFromRightFirstMagnitude(a, b, wordInteger(SignedWord<width>(left, a)), wordInteger(SignedWord<width>(right, b)),
+        wordUnsigned(Succ(width), wordMagnitude(right, b)), wordUnsigned(Succ(width), wordMagnitude(left, a)),
+        wordUnsigned(Succ(plus(width, Succ(width))), wordZeroExtendBits(Succ(width), Succ(width), wordMagnitude(left, a))),
+        wordMagnitudeAsSigned(left, a), wordMagnitudeAsSigned(right, b),
+        wordUnsignedZeroExtend(Succ(width), Succ(width), wordMagnitude(left, a))))
+}

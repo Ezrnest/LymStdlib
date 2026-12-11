@@ -1,0 +1,115 @@
+package lym.logic.classical.negation
+
+import lym.logic.*
+import lym.logic.classical.*
+
+universe u, v
+
+// These are checked proofs; their sole extra axiom is the existing excludedMiddle.
+public theorem em(p: Prop): Or<p, Not<p>> by proof {
+    @exact(excludedMiddle(p))
+}
+
+public theorem em'(p: Prop): Or<Not<p>, p> by proof {
+    @exact(orComm(p, Not<p>, em(p)))
+}
+
+public theorem or_not(p: Prop): Or<p, Not<p>> by proof {
+    @exact(em(p))
+}
+
+public theorem eq_or_ne<A: Sort u>(x: A, y: A): Or<x == y, Not<x == y>> by proof {
+    @exact(em(x == y))
+}
+
+public theorem ne_or_eq<A: Sort u>(x: A, y: A): Or<Not<x == y>, x == y> by proof {
+    @exact(em'(x == y))
+}
+
+public theorem by_contradiction(p: Prop, refuteNegative: Not<p> -> False): p by proof {
+    when (em(p)) {
+        case Or.inl(hp) => @exact(hp)
+        case Or.inr(np) => @exact(falseElimProp(p, refuteNegative(np)))
+    }
+}
+
+public theorem by_cases(p: Prop, q: Prop, positive: p -> q, negative: Not<p> -> q): q by proof {
+    @exact(orElim(p, Not<p>, q, em(p), positive, negative))
+}
+
+public theorem by_contra(p: Prop, refuteNegative: Not<p> -> False): p by proof {
+    @exact(by_contradiction(p, refuteNegative))
+}
+
+public theorem not_not(a: Prop): Iff<Not<Not<a>>, a> by proof {
+    @exact(And<Not<Not<a>> -> a, a -> Not<Not<a>>>(
+        { nna: Not<Not<a>> -> by_contradiction(a, nna) },
+        { ha: a -> { na: Not<a> -> na(ha) } }
+    ))
+}
+
+public theorem of_not_not(a: Prop, twiceNegative: Not<Not<a>>): a by proof {
+    @exact(by_contra(a, twiceNegative))
+}
+
+public theorem not_ne_iff<A: Sort u>(a: A, b: A): Iff<Not<Not<a == b>>, a == b> by proof {
+    @exact(not_not(a == b))
+}
+
+public theorem of_not_imp(a: Prop, b: Prop, noImplication: Not<a -> b>): a by proof {
+    @have(twiceNegative, Not<Not<a>>) {
+        @intro(na)
+        @exact(noImplication({ ha: a -> falseElimProp(b, na(ha)) }))
+    }
+    @exact(of_not_not(a, twiceNegative))
+}
+
+public theorem Not.imp_symm(a: Prop, b: Prop, implication: Not<a> -> b, negative: Not<b>): a by proof {
+    @exact(by_contradiction(a, { na: Not<a> -> negative(implication(na)) }))
+}
+
+public theorem not_imp_comm(a: Prop, b: Prop): Iff<Not<a> -> b, Not<b> -> a> by proof {
+    @have(forward, (Not<a> -> b) -> Not<b> -> a) {
+        @intro(f) @intro(nb) @exact(Not.imp_symm(a, b, f, nb))
+    }
+    @have(backward, (Not<b> -> a) -> Not<a> -> b) {
+        @intro(f) @intro(na) @exact(Not.imp_symm(b, a, f, na))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem not_imp_self(a: Prop): Iff<Not<a> -> a, a> by proof {
+    @have(forward, (Not<a> -> a) -> a) {
+        @intro(f) @exact(by_contradiction(a, { na: Not<a> -> na(f(na)) }))
+    }
+    @have(backward, a -> Not<a> -> a) { @intro(ha) @intro(na) @exact(ha) }
+    @exact(And(forward, backward))
+}
+
+public theorem Iff.not_left(a: Prop, b: Prop, same: Iff<a, Not<b>>): Iff<Not<a>, b> by proof {
+    @destruct(same, And(toNotB, toA))
+    @have(forward, Not<a> -> b) {
+        @intro(na) @exact(by_contradiction(b, { nb: Not<b> -> na(toA(nb)) }))
+    }
+    @have(backward, b -> Not<a>) { @intro(hb) @intro(ha) @exact(toNotB(ha)(hb)) }
+    @exact(And(forward, backward))
+}
+
+public theorem Iff.not_right(a: Prop, b: Prop, same: Iff<Not<a>, b>): Iff<a, Not<b>> by proof {
+    @destruct(same, And(toB, toNotA))
+    @have(forward, a -> Not<b>) { @intro(ha) @intro(hb) @exact(toNotA(hb)(ha)) }
+    @have(backward, Not<b> -> a) {
+        @intro(nb) @exact(by_contradiction(a, { na: Not<a> -> nb(toB(na)) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem Iff.ne_left<A: Sort u, B: Sort v>(a: A, b: A, c: B, d: B, same: Iff<a == b, Not<c == d>>):
+    Iff<Not<a == b>, c == d> by proof {
+    @exact(Iff.not_left(a == b, c == d, same))
+}
+
+public theorem Iff.ne_right<A: Sort u, B: Sort v>(a: A, b: A, c: B, d: B, same: Iff<Not<a == b>, c == d>):
+    Iff<a == b, Not<c == d>> by proof {
+    @exact(Iff.not_right(a == b, c == d, same))
+}

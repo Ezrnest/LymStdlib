@@ -1,0 +1,86 @@
+package lym.collections.decidable
+
+import lym.logic.uniqueness.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.beq.DecidableEq
+import lym.logic.decidable.*
+import lym.collections.*
+import lym.collections.search.*
+
+universe u
+
+public theorem listUniqueNilFalse<A: Type u>(P: A -> Prop): Not<ListUnique<A, List.nil<A>, P>> by proof {
+    @intro(witness)
+    @exact(listAnyNilFalse(P, ExistsUnique.exists({ item: A -> And<listMember(List.nil<A>, item), P(item)> }, witness)))
+}
+
+public theorem listUniqueConsMiss<A: Type u>(P: A -> Prop, head: A, tail: List<A>, noHead: Not<P(head)>):
+    Iff<ListUnique<A, tail, P>, ListUnique<A, List.cons<A>(head, tail), P>> by proof {
+    @have(same, (item: A) -> Iff<And<listMember(tail, item), P(item)>, And<listMember(List.cons<A>(head, tail), item), P(item)>>) {
+        @intro(item)
+        @have(forward, And<listMember(tail, item), P(item)> -> And<listMember(List.cons<A>(head, tail), item), P(item)>) {
+            @intro(And(member, property)) @exact(And(listMemberTail(head, tail, item, member), property))
+        }
+        @have(backward, And<listMember(List.cons<A>(head, tail), item), P(item)> -> And<listMember(tail, item), P(item)>) {
+            @intro(And(member, property))
+            when (member) {
+                case Or.inl(equal) => {
+                    @have(headProperty, P(head)) { @rewriteBack(equal) @exact(property) }
+                    @have(impossible, False) { @exact(noHead(headProperty)) } when (impossible) {}
+                }
+                case Or.inr(inTail) => @exact(And(inTail, property))
+            }
+        }
+        @exact(And(forward, backward))
+    }
+    @exact(existsUnique_congr({ item: A -> And<listMember(tail, item), P(item)> },
+        { item: A -> And<listMember(List.cons<A>(head, tail), item), P(item)> }, same))
+}
+
+public theorem listUniqueConsHit<A: Type u>(P: A -> Prop, head: A, tail: List<A>, property: P(head)):
+    Iff<ListAll<A, tail, { item: A -> P(item) -> item == head }>, ListUnique<A, List.cons<A>(head, tail), P>> by proof {
+    @have(forward, ListAll<A, tail, { item: A -> P(item) -> item == head }> -> ListUnique<A, List.cons<A>(head, tail), P>) {
+        @intro(allTail)
+        @have(unique, (other: A) -> And<listMember(List.cons<A>(head, tail), other), P(other)> -> other == head) {
+            @intro(other) @intro(And(member, otherProperty))
+            when (member) {
+                case Or.inl(equal) => @exact(equal)
+                case Or.inr(inTail) => @exact(allTail(other, inTail, otherProperty))
+            }
+        }
+        @exact(ExistsUnique.intro({ item: A -> And<listMember(List.cons<A>(head, tail), item), P(item)> },
+            head, And(listMemberHead(head, tail), property), unique))
+    }
+    @have(backward, ListUnique<A, List.cons<A>(head, tail), P> -> ListAll<A, tail, { item: A -> P(item) -> item == head }>) {
+        @intro(unique) @intro(other) @intro(inTail) @intro(otherProperty)
+        @exact(ExistsUnique.unique({ item: A -> And<listMember(List.cons<A>(head, tail), item), P(item)> },
+            unique, other, head, And(listMemberTail(head, tail, other, inTail), otherProperty), And(listMemberHead(head, tail), property)))
+    }
+    @exact(And(forward, backward))
+}
+
+// Semantic port of List.decidableBExistsUnique: dictionaries are explicit arguments.
+public fun <A: Type u> listDecideUnique(P: A -> Prop, decision: DecidablePred<A, P>, equal: DecidableEq<A>, xs: List<A>):
+    Decidable<ListUnique<A, xs, P>> = when (xs) {
+    case List.nil => Decidable.isFalse<ListUnique<A, List.nil<A>, P>>(listUniqueNilFalse<A>(P))
+    case List.cons(head, tail) => when (decision(head)) {
+        case Decidable.isFalse(noHead) => decidableMap(ListUnique<A, tail, P>, ListUnique<A, List.cons<A>(head, tail), P>,
+            listUniqueConsMiss(P, head, tail, noHead), listDecideUnique<A>(P, decision, equal, tail))
+        case Decidable.isTrue(property) => decidableMap(ListAll<A, tail, { item: A -> P(item) -> item == head }>,
+            ListUnique<A, List.cons<A>(head, tail), P>, listUniqueConsHit(P, head, tail, property),
+            listDecideAll<A>({ item: A -> P(item) -> item == head },
+                { item: A -> decidableImp(P(item), item == head, decision(item), equal(item, head)) }, tail))
+    }
+}
+
+public theorem listDecideUniqueIff<A: Type u>(P: A -> Prop, decision: DecidablePred<A, P>, equal: DecidableEq<A>, xs: List<A>):
+    Iff<decide(listDecideUnique(P, decision, equal, xs)) == true, ListUnique<A, xs, P>> by proof {
+    @exact(decideTrueIff(ListUnique<A, xs, P>, listDecideUnique(P, decision, equal, xs)))
+}
+
+public theorem listDecideUniqueFalseIff<A: Type u>(P: A -> Prop, decision: DecidablePred<A, P>, equal: DecidableEq<A>, xs: List<A>):
+    Iff<decide(listDecideUnique(P, decision, equal, xs)) == false, Not<ListUnique<A, xs, P>>> by proof {
+    @exact(decideFalseIff(ListUnique<A, xs, P>, listDecideUnique(P, decision, equal, xs)))
+}

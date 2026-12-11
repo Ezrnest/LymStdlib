@@ -1,0 +1,36 @@
+package lym.logic.choice.derived
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.choice.laws.*
+
+universe u, v
+
+public theorem Classical.some_spec₂<A: Sort u>(P: A -> Prop, witness: Exists<A, P>, Q: A -> Prop,
+    implication: (a: A) -> P(a) -> Q(a)): Q(choose(P, witness)) by proof {
+    @exact(implication(choose(P, witness), chooseSpec(P, witness)))
+}
+
+public theorem Classical.choose_eq<A: Sort u>(a: A):
+    choose({ x: A -> x == a }, Exists<A, { x: A -> x == a }>(a, eqRefl(a))) == a by proof {
+    @exact(chooseSpec({ x: A -> x == a }, Exists<A, { x: A -> x == a }>(a, eqRefl(a))))
+}
+
+public theorem Classical.choose_eq'<A: Sort u>(a: A):
+    choose({ x: A -> a == x }, Exists<A, { x: A -> a == x }>(a, eqRefl(a))) == a by proof {
+    @exact(eqSym(a, choose({ x: A -> a == x }, Exists<A, { x: A -> a == x }>(a, eqRefl(a))),
+        chooseSpec({ x: A -> a == x }, Exists<A, { x: A -> a == x }>(a, eqRefl(a)))))
+}
+
+// The chosen function has an arbitrary dependent Sort-valued codomain.
+public theorem Classical.axiom_of_choice<A: Sort u, B: A -> Sort v>(
+    R: (x: A) -> B(x) -> Prop, witnesses: (x: A) -> Exists<B(x), { y: B(x) -> R(x, y) }>):
+    Exists<((x: A) -> B(x)), { f: ((x: A) -> B(x)) -> (x: A) -> R(x, f(x)) }> by proof {
+    @exact(Exists<((x: A) -> B(x)), { f: ((x: A) -> B(x)) -> (x: A) -> R(x, f(x)) }>(
+        { x: A -> choose({ y: B(x) -> R(x, y) }, witnesses(x)) },
+        { x: A -> chooseSpec({ y: B(x) -> R(x, y) }, witnesses(x)) }))
+}
+
+// Noncomputable: the arbitrary-Sort result is obtained through the same checked choose.
+public fun <A: Sort u, C: Sort v> existsClassicalRecOn(P: A -> Prop, witness: Exists<A, P>,
+    branch: (a: A) -> P(a) -> C): C = branch(choose(P, witness), chooseSpec(P, witness))

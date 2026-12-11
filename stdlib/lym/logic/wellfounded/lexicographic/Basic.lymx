@@ -1,0 +1,83 @@
+package lym.logic.wellfounded.lexicographic
+
+import lym.core.*
+import lym.core.pair.*
+import lym.logic.*
+import lym.logic.wellfounded.*
+
+universe u, v
+
+public type LexicographicDecrease(A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop,
+    smaller: Pair<A, B>, larger: Pair<A, B>) = Or<
+        r(Pair.first(smaller), Pair.first(larger)),
+        And<Pair.first(smaller) == Pair.first(larger), s(Pair.second(smaller), Pair.second(larger))>>
+
+private type NoSelf(A: Type u, r: A -> A -> Prop, at: A) = r(at, at) -> False
+
+private theorem accessibilityIrreflexive<A: Type u, r: A -> A -> Prop, x: A>(
+    tree: AccessibilityTree<A, r, x>
+): r(x, x) -> False by proof {
+    @exact(wellFoundedRec.{u, 0}<A, r, NoSelf(A, r)>(x, tree, { at, recurse -> { edge -> recurse(at, edge)(edge) } }))
+}
+
+private fun <A: Type u, r: A -> A -> Prop, x: A, y: A, P: Prop> decreaseFirst(
+    different: Not<x == y>, edge: Or<r(x, y), And<x == y, P>>
+): r(x, y) by proof {
+    when (edge) {
+        case Or.inl(strict) => @exact(strict)
+        case Or.inr(remaining) => @exact(falseElim<r(x, y)>(different(andLeft(x == y, P, remaining))))
+    }
+}
+
+private fun <A: Type u, r: A -> A -> Prop, x: A, y: A, P: Prop> decreaseSecond(
+    same: x == y, noSelf: Not<r(y, y)>, edge: Or<r(x, y), And<x == y, P>>
+): P by proof {
+    when (edge) {
+        case Or.inl(strict) => @exact(falseElim<P>(noSelf(subst({ first: A -> r(first, y) }, x, y, same, strict))))
+        case Or.inr(remaining) => @exact(andRight(x == y, P, remaining))
+    }
+}
+
+private type LexTree(A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, pair: Pair<A, B>) =
+    AccessibilityTree.{max(u, v)}<Pair<A, B>, LexicographicDecrease(A, B, r, s), pair>
+
+private type AtPair(A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, x: A, y: B) =
+    LexTree<A, B, r, s, Pair<A, B>(x, y)>
+
+private type AtFirst(A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, x: A) =
+    (y: B) -> AtPair<A, B, r, s, x, y>
+
+private fun <A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, at: A, other: B> lexChild(
+    decide: (x: A) -> (y: A) -> Decidable<x == y>,
+    noSelf: Not<r(at, at)>,
+    firstCall: (x: A) -> r(x, at) -> AtFirst<A, B, r, s, x>,
+    secondCall: (y: B) -> s(y, other) -> AtPair<A, B, r, s, at, y>,
+    smaller: Pair<A, B>,
+    edge: LexicographicDecrease<A, B, r, s, smaller, Pair<A, B>(at, other)>
+): LexTree<A, B, r, s, smaller> {
+    val first = Pair.first(smaller)
+    val second = Pair.second(smaller)
+    val child = when (decide(first, at)) {
+        case Decidable.isTrue(same) => transport({ x: A -> AtPair(A, B, r, s, x, second) }, at, first,
+            eqSym(first, at, same), secondCall(second, decreaseSecond<A, r, first, at, s(second, other)>(same, noSelf, edge)))
+        case Decidable.isFalse(different) =>
+            firstCall(first, decreaseFirst<A, r, first, at, s(second, other)>(different, edge))(second)
+    }
+    transport(LexTree(A, B, r, s), Pair<A, B>(first, second), smaller, pairEta(smaller), child)
+}
+
+public fun <A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, x: A, y: B> lexicographicAccessibility(
+    decide: (left: A) -> (right: A) -> Decidable<left == right>,
+    firstTree: (at: A) -> AccessibilityTree<A, r, at>,
+    secondTree: (at: B) -> AccessibilityTree<B, s, at>
+): AccessibilityTree.{max(u, v)}<Pair<A, B>, LexicographicDecrease(A, B, r, s), Pair<A, B>(x, y)> =
+    wellFoundedRec.{u, imax(v + 1, max(u, v) + 1)}<A, r, AtFirst(A, B, r, s)>(x, firstTree(x),
+        { at, firstCall -> { other ->
+            wellFoundedRec.{v, max(u, v) + 1}<B, s, AtPair(A, B, r, s, at)>(other, secondTree(other),
+                { current, secondCall ->
+                    AccessibilityTree.step.{max(u, v)}<Pair<A, B>, LexicographicDecrease(A, B, r, s),
+                        Pair<A, B>(at, current)>({ smaller, edge ->
+                            lexChild(decide, accessibilityIrreflexive(firstTree(at)), firstCall, secondCall, smaller, edge)
+                        })
+                })
+        } })(y)

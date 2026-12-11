@@ -1,0 +1,34 @@
+package lym.collections.daily.count
+
+import lym.collections.filter.*
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+
+universe u
+
+public theorem listCountPrefixStep<A: Type u>(xs: List<A>, index: Nat, head: A, tail: List<A>,
+    same: listDrop(xs, index) == List.cons<A>(head, tail), predicate: A -> Bool):
+    List.count(listTake(xs, Succ(index)), predicate) ==
+        when (predicate(head)) { case true => Succ(List.count(listTake(xs, index), predicate)); case false => List.count(listTake(xs, index), predicate) } by proof {
+    @have(valid, listInBounds(xs, index)) { @exact(listDropConsBounds(xs, index, head, tail, same)) }
+    @rewriteBack(listGetOfDrop(xs, index, head, tail, same, valid))
+    @exact(listCountTakeSucc(xs, index, valid, predicate))
+}
+
+public theorem listFilterPrefixSizeStep<A: Type u>(xs: List<A>, index: Nat, head: A, tail: List<A>,
+    same: listDrop(xs, index) == List.cons<A>(head, tail), predicate: A -> Bool):
+    listSize(listFilter(listTake(xs, Succ(index)), predicate)) ==
+        when (predicate(head)) {
+            case true => Succ(listSize(listFilter(listTake(xs, index), predicate)))
+            case false => listSize(listFilter(listTake(xs, index), predicate))
+        } by proof {
+    @rewrite(listFilterSizeCount(listTake(xs, Succ(index)), predicate))
+    @rewrite(listFilterSizeCount(listTake(xs, index), predicate))
+    @exact(listCountPrefixStep(xs, index, head, tail, same, predicate))
+}

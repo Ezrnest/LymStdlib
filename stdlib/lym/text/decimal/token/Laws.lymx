@@ -1,0 +1,57 @@
+package lym.text.decimal.token
+
+import lym.core.List
+import lym.core.Option
+import lym.collections.Option.map
+import lym.collections.listDrop
+import lym.collections.listSize
+import lym.core.*
+import lym.logic.And
+import lym.logic.Exists
+import lym.math.int.word.bits.list.value.wordListValue
+import lym.core.Char
+import lym.text.decimal.model.DecimalDigit
+import lym.text.decimal.*
+import lym.text.decimal.bits.decimalBits
+import lym.text.decimal.bits.decimalBitsValue
+
+public fun decimalTokenBitsSpec(units: List<Char>, classify: Char -> Option<DecimalDigit>,
+    result: Option<DecimalTokenBits>): Prop #transparent = when (result) {
+    case Option.none => DecimalPrefixScan<classify, units, Option.none<DecimalTokenPrefix>>
+    case Option.some(DecimalTokenBits(magnitude, consumed, rest)) =>
+        Exists<DecimalTokenPrefix, { prefix: DecimalTokenPrefix ->
+            And<DecimalPrefixScan<classify, units, Option.some<DecimalTokenPrefix>(prefix)>,
+                And<wordListValue(magnitude) == decimalTokenPrefixValue(prefix),
+                    And<consumed == listSize(decimalTokenPrefixDigits(prefix)), listDrop(units, consumed) == rest>>> }>
+}
+
+private theorem decimalTokenBitsSpecFromPrefix(units: List<Char>, classify: Char -> Option<DecimalDigit>,
+    result: Option<DecimalTokenPrefix>):
+    scanDecimalPrefixWith(units, classify) == result ->
+    decimalTokenBitsSpec(units, classify, Option.map(result, decimalTokenFromPrefix)) by proof {
+    when (result) {
+        case Option.none => {
+            @intro(missing)
+            @exact(subst({ scanned: Option<DecimalTokenPrefix> -> DecimalPrefixScan<classify, units, scanned> },
+                scanDecimalPrefixWith(units, classify), Option.none<DecimalTokenPrefix>, missing,
+                scanDecimalPrefixWithSound(units, classify)))
+        }
+        case Option.some(prefix) => {
+            @intro(found)
+            @have(trace, DecimalPrefixScan<classify, units, Option.some<DecimalTokenPrefix>(prefix)>) {
+                @exact(subst({ scanned: Option<DecimalTokenPrefix> -> DecimalPrefixScan<classify, units, scanned> },
+                    scanDecimalPrefixWith(units, classify), Option.some<DecimalTokenPrefix>(prefix), found,
+                    scanDecimalPrefixWithSound(units, classify)))
+            }
+            @exact(Exists(prefix, And(trace, And(decimalBitsValue(decimalTokenPrefixDigits(prefix)),
+                And(eqRefl(listSize(decimalTokenPrefixDigits(prefix))),
+                    scanDecimalPrefixRestAtOffset(units, classify, prefix, found))))))
+        }
+    }
+}
+
+public theorem scanDecimalTokenBitsSound(units: List<Char>, classify: Char -> Option<DecimalDigit>):
+    decimalTokenBitsSpec(units, classify, scanDecimalTokenBits(units, classify)) by proof {
+    @exact(decimalTokenBitsSpecFromPrefix(units, classify, scanDecimalPrefixWith(units, classify))(
+        eqRefl(scanDecimalPrefixWith(units, classify))))
+}

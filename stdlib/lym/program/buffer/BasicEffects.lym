@@ -1,0 +1,15 @@
+package lym.program.buffer
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.update.*
+
+// A checked value transition. The caller commits it to its own local slot on success.
+public fun <A: Type> bufferWrite(contents: List<A>, index: Nat, value: A): List<A>
+    #throws BufferFailure
+    #ensures { sameExceptAt(contents, result, index, value) }
+= when (listIndexDecision(contents, index)) {
+    case Decidable.isTrue(valid) => replaceAt(contents, Size(index), value)
+    case Decidable.isFalse(_) => throw BufferFailure(index)
+}

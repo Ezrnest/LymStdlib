@@ -1,0 +1,89 @@
+package lym.logic.decidable.quantifiers
+
+import lym.logic.decidable.*
+
+import lym.logic.laws.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.beq.DecidableEq
+
+universe u
+
+public theorem Decidable.and_forall_ne<A: Sort u>(P: A -> Prop, a: A, equal: DecidableEq<A>):
+    Iff<And<P(a), (b: A) -> Not<b == a> -> P(b)>, (b: A) -> P(b)> by proof {
+    @have(cases, (b: A) -> Or<b == a, Not<b == a>>) {
+        @intro(b) when (equal(b, a)) {
+            case Decidable.isTrue(same) => @exact(Or.inl<b == a, Not<b == a>>(same))
+            case Decidable.isFalse(different) => @exact(Or.inr<b == a, Not<b == a>>(different))
+        }
+    }
+    @exact(andForallNeOfCases(P, a, cases))
+}
+
+public theorem forall_or_of_or_forall<A: Sort u>(P: A -> Prop, Q: Prop, h: Or<Q, (x: A) -> P(x)>, x: A): Or<Q, P(x)> by proof {
+    when (h) {
+        case Or.inl(q) => @exact(Or.inl<Q, P(x)>(q))
+        case Or.inr(all) => @exact(Or.inr<Q, P(x)>(all(x)))
+    }
+}
+
+// Logical case evidence is enough here; it is never converted to executable data.
+public theorem forallOrLeftOfCases<A: Sort u>(P: A -> Prop, Q: Prop, cases: Or<Q, Not<Q>>):
+    Iff<(x: A) -> Or<Q, P(x)>, Or<Q, (x: A) -> P(x)>> by proof {
+    @have(forward, ((x: A) -> Or<Q, P(x)>) -> Or<Q, (x: A) -> P(x)>) {
+        @intro(all)
+        when (cases) {
+            case Or.inl(q) => @exact(Or.inl<Q, (x: A) -> P(x)>(q))
+            case Or.inr(noQ) => {
+                @have(properties, (x: A) -> P(x)) {
+                    @intro(x)
+                    @exact(orElim(Q, P(x), P(x), all(x), { q: Q -> falseElim<P(x)>(noQ(q)) }, { property: P(x) -> property }))
+                }
+                @exact(Or.inr<Q, (x: A) -> P(x)>(properties))
+            }
+        }
+    }
+    @exact(And(forward, { h: Or<Q, (x: A) -> P(x)>, x: A -> forall_or_of_or_forall(P, Q, h, x) }))
+}
+
+public theorem forallOrRightOfCases<A: Sort u>(P: A -> Prop, Q: Prop, cases: Or<Q, Not<Q>>):
+    Iff<(x: A) -> Or<P(x), Q>, Or<(x: A) -> P(x), Q>> by proof {
+    @have(forward, ((x: A) -> Or<P(x), Q>) -> Or<(x: A) -> P(x), Q>) {
+        @intro(all)
+        when (cases) {
+            case Or.inl(q) => @exact(Or.inr<(x: A) -> P(x), Q>(q))
+            case Or.inr(noQ) => {
+                @have(properties, (x: A) -> P(x)) {
+                    @intro(x)
+                    @exact(orElim(P(x), Q, P(x), all(x), { property: P(x) -> property }, { q: Q -> falseElim<P(x)>(noQ(q)) }))
+                }
+                @exact(Or.inl<(x: A) -> P(x), Q>(properties))
+            }
+        }
+    }
+    @have(backward, Or<(x: A) -> P(x), Q> -> (x: A) -> Or<P(x), Q>) {
+        @intro(h) @intro(x)
+        when (h) {
+            case Or.inl(all) => @exact(Or.inl<P(x), Q>(all(x)))
+            case Or.inr(q) => @exact(Or.inr<P(x), Q>(q))
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem Decidable.forall_or_left<A: Sort u>(P: A -> Prop, Q: Prop, decision: Decidable<Q>):
+    Iff<(x: A) -> Or<Q, P(x)>, Or<Q, (x: A) -> P(x)>> by proof {
+    when (decision) {
+        case Decidable.isTrue(q) => @exact(forallOrLeftOfCases(P, Q, Or.inl<Q, Not<Q>>(q)))
+        case Decidable.isFalse(noQ) => @exact(forallOrLeftOfCases(P, Q, Or.inr<Q, Not<Q>>(noQ)))
+    }
+}
+
+public theorem Decidable.forall_or_right<A: Sort u>(P: A -> Prop, Q: Prop, decision: Decidable<Q>):
+    Iff<(x: A) -> Or<P(x), Q>, Or<(x: A) -> P(x), Q>> by proof {
+    when (decision) {
+        case Decidable.isTrue(q) => @exact(forallOrRightOfCases(P, Q, Or.inl<Q, Not<Q>>(q)))
+        case Decidable.isFalse(noQ) => @exact(forallOrRightOfCases(P, Q, Or.inr<Q, Not<Q>>(noQ)))
+    }
+}

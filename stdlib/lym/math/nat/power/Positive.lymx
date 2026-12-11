@@ -1,0 +1,14 @@
+package lym.math.nat.power
+
+import lym.core.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.math.nat.product.*
+import lym.core.Nat.Zero
+
+public theorem natPowPositive(base: Nat, positive: Lt<Zero, base>, exponent: Nat): Lt<Zero, natPow(base, exponent)> by proof {
+    @induct(exponent) {
+        case Zero => @exact(ltSucc(Zero))
+        case Succ(previous) with ih => @exact(natTimesPositive(base, natPow(base, previous), positive, ih))
+    }
+}

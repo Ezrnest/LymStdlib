@@ -1,0 +1,106 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.math.int.difference.*
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordZerosCheckedCons<width: Nat>(bit: Bool, tail: Vec<Bool, width>):
+    (wordBitsAllZero(tail) == true -> tail == vecReplicate(width, false)) ->
+    wordBitsAllZero(Vec.cons<Bool, width>(bit, tail)) == true ->
+    Vec.cons<Bool, width>(bit, tail) == vecReplicate(Succ(width), false) by proof {
+    when (bit) {
+        case true => {
+            @intro(induction) @intro(impossible)
+            @have(cannot, false == true) { @exact(impossible) }
+            when (cannot) {}
+        }
+        case false => {
+            @intro(induction) @intro(check)
+            @exact(congrArg({ rest: Vec<Bool, width> -> Vec.cons<Bool, width>(false, rest) },
+                tail, vecReplicate(width, false), induction(check)))
+        }
+    }
+}
+
+private theorem wordZerosChecked<width: Nat>(bits: Vec<Bool, width>):
+    wordBitsAllZero(bits) == true -> bits == vecReplicate(width, false) by proof {
+    @induct(bits) {
+        case Vec.nil => { @intro(check) @exact(refl) }
+        case Vec.cons(tailWidth, bit, tail) with ih => @exact(wordZerosCheckedCons(bit, tail, ih))
+    }
+}
+
+public theorem wordIsZeroSound<width: Nat>(value: SignedWord<width>):
+    wordIsZero(value) == true -> value == wordZero(width) by proof {
+    when (value) {
+        case SignedWord(bits, negative) => when (negative) {
+            case true => { @intro(impossible) when (impossible) {} }
+            case false => {
+                @intro(check)
+                @exact(congrArg({ low: Vec<Bool, width> -> SignedWord<width>(low, false) },
+                    bits, vecReplicate(width, false), wordZerosChecked(bits, check)))
+            }
+        }
+    }
+}
+
+public theorem wordZeroInteger(width: Nat): wordInteger(wordZero(width)) == Int.NonNeg(Zero) by proof {
+    @have(expand, wordInteger(wordZero(width)) == intFromDifference(wordUnsigned(width, vecReplicate(width, false)), Zero)) {
+        @exact(refl)
+    }
+    @rewrite(expand)
+    @rewrite(wordUnsignedZeros(width))
+    @exact(refl)
+}
+
+private theorem wordZeroDifferenceParts(positive: Nat, negative: Nat):
+    intFromDifference(positive, negative) == Int.NonNeg(Zero) -> positive == negative by proof {
+    @intro(zero)
+    @have(balance, plus(intPositivePart(intFromDifference(positive, negative)), negative) ==
+        plus(intNegativePart(intFromDifference(positive, negative)), positive)) {
+        @exact(intDifferenceBalance(positive, negative))
+    }
+    @have(equal, negative == positive) {
+        @exact(subst({ value: Int -> plus(intPositivePart(value), negative) == plus(intNegativePart(value), positive) },
+            intFromDifference(positive, negative), Int.NonNeg(Zero), zero, balance))
+    }
+    @exact(eqSym(negative, positive, equal))
+}
+
+public theorem wordIntegerZeroUnique<width: Nat>(value: SignedWord<width>):
+    wordInteger(value) == Int.NonNeg(Zero) -> value == wordZero(width) by proof {
+    when (value) {
+        case SignedWord(bits, negative) => when (negative) {
+            case false => {
+                @intro(zero)
+                @have(zeroUnsigned, wordUnsigned(width, bits) == Zero) {
+                    @exact(wordZeroDifferenceParts(wordUnsigned(width, bits), Zero, zero))
+                }
+                @exact(congrArg({ low: Vec<Bool, width> -> SignedWord<width>(low, false) },
+                    bits, vecReplicate(width, false), wordUnsignedZeroBits(width, bits, zeroUnsigned)))
+            }
+            case true => {
+                @intro(zero)
+                @have(same, wordUnsigned(width, bits) == wordWeight(width)) {
+                    @exact(wordZeroDifferenceParts(wordUnsigned(width, bits), wordWeight(width), zero))
+                }
+                @have(impossible, natLe(Succ(wordWeight(width)), wordWeight(width))) {
+                    @exact(subst({ lower: Nat -> natLe(Succ(lower), wordWeight(width)) }, wordUnsigned(width, bits),
+                        wordWeight(width), same, wordUnsignedBelowWeight(width, bits)))
+                }
+                when (natLeSuccIrreflexive(wordWeight(width), impossible)) {}
+            }
+        }
+    }
+}

@@ -1,0 +1,139 @@
+package lym.math.int.word.spec.conversion
+
+import lym.math.int.difference.*
+import lym.collections.vector.*
+
+import lym.collections.*
+import lym.core.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.carry.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordSignWeightZero(sign: Bool): wordSignWeight(Zero, sign) == wordBitValue(sign) by proof {
+    when (sign) { case false => @exact(refl); case true => @exact(refl) }
+}
+
+// Abstract the sums before using equality of the two signed interpretations.
+private theorem wordDoubleBalance(bit: Nat, wide: Nat, small: Nat, wideSign: Nat, narrowSign: Nat,
+    balanced: plus(wide, narrowSign) == plus(wideSign, small)):
+    plus(plus(bit, plus(wide, wide)), plus(narrowSign, narrowSign)) ==
+        plus(plus(wideSign, wideSign), plus(bit, plus(small, small))) by proof {
+    @rewrite(plusAssoc(bit, plus(wide, wide), plus(narrowSign, narrowSign)))
+    @rewrite(wordRegroup(wide, wide, narrowSign, narrowSign))
+    @rewriteBack(plusAssoc(plus(wideSign, wideSign), bit, plus(small, small)))
+    @rewrite(plusComm(plus(wideSign, wideSign), bit))
+    @rewrite(plusAssoc(bit, plus(wideSign, wideSign), plus(small, small)))
+    @rewrite(wordRegroup(wideSign, wideSign, small, small))
+    @exact(congrArg<Nat, Nat>({ x: Nat -> plus(bit, plus(x, x)) }, plus(wide, narrowSign), plus(wideSign, small), balanced))
+}
+
+private theorem wordRepeatedBitBalance(bit: Nat, lower: Nat, weight: Nat, balanced: plus(lower, bit) == weight):
+    plus(plus(bit, plus(lower, lower)), bit) == plus(weight, weight) by proof {
+    @rewrite(plusComm(plus(bit, plus(lower, lower)), bit))
+    @rewriteBack(plusAssoc(bit, bit, plus(lower, lower)))
+    @rewrite(wordRegroup(bit, bit, lower, lower))
+    @have(column, plus(bit, lower) == weight) { @rewrite(plusComm(bit, lower)) @exact(balanced) }
+    @exact(congrArg<Nat, Nat>({ x: Nat -> plus(x, x) }, plus(bit, lower), weight, column))
+}
+
+private theorem wordReplicatedSignBalance(extra: Nat, sign: Bool):
+    plus(wordUnsigned(extra, vecReplicate(extra, sign)), wordBitValue(sign)) == wordSignWeight(extra, sign) by proof {
+    @induct(extra) {
+        case Zero => @exact(eqSym(wordSignWeight(Zero, sign), wordBitValue(sign), wordSignWeightZero(sign)))
+        case Succ(tail) with ih => {
+            @rewrite(wordUnsignedCons(sign, vecReplicate(tail, sign)))
+            @rewrite(wordSignWeightSucc(tail, sign))
+            @exact(wordRepeatedBitBalance(wordBitValue(sign), wordUnsigned(tail, vecReplicate(tail, sign)), wordSignWeight(tail, sign), ih))
+        }
+    }
+}
+
+private fun <wideWidth: Nat, narrowWidth: Nat> wordCrossBalance(wide: SignedWord<wideWidth>, small: SignedWord<narrowWidth>): Prop = when (wide) {
+    case SignedWord(wideBits, wideSign) => when (small) {
+        case SignedWord(narrowBits, narrowSign) =>
+            plus(wordUnsigned(wideWidth, wideBits), wordSignWeight(narrowWidth, narrowSign)) ==
+            plus(wordSignWeight(wideWidth, wideSign), wordUnsigned(narrowWidth, narrowBits))
+    }
+}
+
+private fun <width: Nat> wordWithLowBit(value: SignedWord<width>, bit: Bool): SignedWord<Succ(width)> = when (value) {
+    case SignedWord(bits, sign) => SignedWord<Succ(width)>(Vec.cons<Bool, width>(bit, bits), sign)
+}
+
+private theorem wordCrossBalanceLowBit<wideWidth: Nat, narrowWidth: Nat>(wide: SignedWord<wideWidth>, small: SignedWord<narrowWidth>, bit: Bool):
+    wordCrossBalance(wide, small) -> wordCrossBalance(wordWithLowBit(wide, bit), wordWithLowBit(small, bit)) by proof {
+    when (wide) {
+        case SignedWord(wideBits, wideSign) => when (small) {
+            case SignedWord(narrowBits, narrowSign) => {
+                @intro(balanced)
+                @rewrite(wordUnsignedCons(bit, wideBits))
+                @rewrite(wordUnsignedCons(bit, narrowBits))
+                @rewrite(wordSignWeightSucc(narrowWidth, narrowSign))
+                @rewrite(wordSignWeightSucc(wideWidth, wideSign))
+                @exact(wordDoubleBalance(wordBitValue(bit), wordUnsigned(wideWidth, wideBits), wordUnsigned(narrowWidth, narrowBits),
+                    wordSignWeight(wideWidth, wideSign), wordSignWeight(narrowWidth, narrowSign), balanced))
+            }
+        }
+    }
+}
+
+private theorem wordExtendedBalance(width: Nat, extra: Nat): (value: SignedWord<width>) ->
+    wordCrossBalance(wordExtendTo(width, extra, value), value) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(value)
+            when (value) {
+                case SignedWord(bits, sign) => {
+                    @rewrite(wordSignWeightZero(sign))
+                    @rewrite(plusZeroRight(wordSignWeight(extra, sign)))
+                    @exact(wordReplicatedSignBalance(extra, sign))
+                }
+            }
+        }
+        case Succ(tail) with ih => {
+            @intro(value)
+            when (value) {
+                case SignedWord(bits, sign) => when (bits) {
+                    case Vec.cons(k, head, rest) => {
+                        @exact(wordCrossBalanceLowBit(wordExtendTo(tail, extra, SignedWord<tail>(rest, sign)),
+                            SignedWord<tail>(rest, sign), head, ih(SignedWord<tail>(rest, sign))))
+                    }
+                }
+            }
+        }
+    }
+}
+
+private theorem wordCrossBalanceInteger<wideWidth: Nat, narrowWidth: Nat>(wide: SignedWord<wideWidth>, small: SignedWord<narrowWidth>):
+    wordCrossBalance(wide, small) -> wordInteger(wide) == wordInteger(small) by proof {
+    when (wide) {
+        case SignedWord(wideBits, wideSign) => when (small) {
+            case SignedWord(narrowBits, narrowSign) => {
+                @intro(balanced)
+                @exact(intDifferenceEq(wordUnsigned(wideWidth, wideBits), wordSignWeight(wideWidth, wideSign),
+                    wordUnsigned(narrowWidth, narrowBits), wordSignWeight(narrowWidth, narrowSign), balanced))
+            }
+        }
+    }
+}
+
+public theorem wordIntegerExtendTo(width: Nat, extra: Nat, value: SignedWord<width>):
+    wordInteger(wordExtendTo(width, extra, value)) == wordInteger(value) by proof {
+    @exact(wordCrossBalanceInteger(wordExtendTo(width, extra, value), value, wordExtendedBalance(width, extra, value)))
+}
+
+public theorem wordIntegerNarrowTo(width: Nat, extra: Nat, source: SignedWord<plus(width, extra)>, kept: SignedWord<width>,
+    narrowed: wordNarrowTo(width, extra, source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordInteger(kept) == wordInteger(source) by proof {
+    @exact(eqTrans(wordInteger(kept), wordInteger(wordExtendTo(width, extra, kept)), wordInteger(source),
+        eqSym(wordInteger(wordExtendTo(width, extra, kept)), wordInteger(kept), wordIntegerExtendTo(width, extra, kept)),
+        congrArg<SignedWord<plus(width, extra)>, Int>({ word: SignedWord<plus(width, extra)> -> wordInteger(word) },
+            wordExtendTo(width, extra, kept), source, wordExtendAfterNarrow(width, extra)(source, kept, narrowed))))
+}

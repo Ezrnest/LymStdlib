@@ -1,0 +1,48 @@
+package lym.program.files.protocol
+
+import lym.collections.*
+import lym.collections.List.map
+import lym.core.*
+import lym.program.files.*
+import lym.program.files.ordered.*
+import lym.core.Nat.Succ
+
+public inductive class FileDecision<Outcome: Type>: Type {
+    case finish(outcome: Outcome): FileDecision<Outcome>
+    case request(action: FileRequest): FileDecision<Outcome>
+}
+
+public inductive class FileProtocolFailure: Type {
+    case missingReply: FileProtocolFailure
+    case extraReply: FileProtocolFailure
+    case mismatchedRequest: FileProtocolFailure
+    case exchangeLimit: FileProtocolFailure
+}
+
+public fun <State: Type, Outcome: Type> replayFileProtocol(
+    receipts: List<FileReceipt>, state: State, ordinal: Nat, remaining: Nat,
+    next: State -> Nat -> FileDecision<Outcome>,
+    read: State -> FileReadReply -> State, create: State -> FileWriteReply -> State
+): Result<Outcome, FileProtocolFailure> = when (receipts) {
+    case List.nil => when (next(state, ordinal)) {
+        case FileDecision.finish(outcome) => Result.ok<Outcome, FileProtocolFailure>(outcome)
+        case FileDecision.request(_) => when (remaining) {
+            case Zero => Result.err<Outcome, FileProtocolFailure>(FileProtocolFailure.exchangeLimit)
+            case Succ(_) => Result.err<Outcome, FileProtocolFailure>(FileProtocolFailure.missingReply)
+        }
+    }
+    case List.cons(observed, rest) => when (next(state, ordinal)) {
+        case FileDecision.finish(_) => Result.err<Outcome, FileProtocolFailure>(FileProtocolFailure.extraReply)
+        case FileDecision.request(expected) => when (remaining) {
+            case Zero => Result.err<Outcome, FileProtocolFailure>(FileProtocolFailure.exchangeLimit)
+            case Succ(left) => if (fileRequestMatches(fileReceiptRequest(observed), expected)) {
+                when (observed) {
+                    case FileReceipt.read(_, _, reply) =>
+                        replayFileProtocol<State, Outcome>(rest, read(state, reply), Succ(ordinal), left, next, read, create)
+                    case FileReceipt.create(_, _, _, reply) =>
+                        replayFileProtocol<State, Outcome>(rest, create(state, reply), Succ(ordinal), left, next, read, create)
+                }
+            } else Result.err<Outcome, FileProtocolFailure>(FileProtocolFailure.mismatchedRequest)
+        }
+    }
+}

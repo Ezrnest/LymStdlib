@@ -1,0 +1,314 @@
+package lym.math.int.word.spec.multiplication.reference
+
+import lym.collections.vector.*
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.value.*
+import lym.math.int.word.spec.carry.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public fun <width: Nat> wordMulRowValue(value: WordMulRow<width>): Nat = when (value) {
+    case WordMulRow(bits, shifted, carry) =>
+        plus(wordUnsigned(width, bits), plus(wordSignWeight(width, shifted), wordSignWeight(width, carry)))
+}
+
+private theorem wordMulRowPushParts<width: Nat>(bits: Vec<Bool, width>, shifted: Bool, carry: Bool, bit: Bool):
+    plus(plus(wordBitValue(bit), plus(wordUnsigned(width, bits), wordUnsigned(width, bits))),
+        plus(wordSignWeight(Succ(width), shifted), wordSignWeight(Succ(width), carry))) ==
+    plus(wordBitValue(bit), plus(wordMulRowValue(WordMulRow<width>(bits, shifted, carry)),
+        wordMulRowValue(WordMulRow<width>(bits, shifted, carry)))) by proof {
+    @have(weights,
+        plus(wordSignWeight(Succ(width), shifted), wordSignWeight(Succ(width), carry)) ==
+        plus(plus(wordSignWeight(width, shifted), wordSignWeight(width, carry)),
+            plus(wordSignWeight(width, shifted), wordSignWeight(width, carry)))) {
+        @rewrite(wordSignWeightSucc(width, shifted))
+        @rewrite(wordSignWeightSucc(width, carry))
+        @exact(wordRegroup(wordSignWeight(width, shifted), wordSignWeight(width, shifted),
+            wordSignWeight(width, carry), wordSignWeight(width, carry)))
+    }
+    @rewrite(weights)
+    @rewrite(plusAssoc(wordBitValue(bit), plus(wordUnsigned(width, bits), wordUnsigned(width, bits)),
+        plus(plus(wordSignWeight(width, shifted), wordSignWeight(width, carry)),
+            plus(wordSignWeight(width, shifted), wordSignWeight(width, carry)))))
+    @rewrite(wordRegroup(wordUnsigned(width, bits), wordUnsigned(width, bits),
+        plus(wordSignWeight(width, shifted), wordSignWeight(width, carry)),
+        plus(wordSignWeight(width, shifted), wordSignWeight(width, carry))))
+    @exact(refl)
+}
+
+private theorem wordMulRowPushValue<width: Nat>(tail: WordMulRow<width>, bit: Bool):
+    wordMulRowValue(wordPushKnownBit(bit, tail)) ==
+        plus(wordBitValue(bit), plus(wordMulRowValue(tail), wordMulRowValue(tail))) by proof {
+    when (tail) {
+        case WordMulRow(bits, shifted, carry) => when (bit) {
+            case false => @exact(wordMulRowPushParts(bits, shifted, carry, false))
+            case true => @exact(wordMulRowPushParts(bits, shifted, carry, true))
+        }
+    }
+}
+
+public fun wordMulAddend(add: Bool, value: Nat): Nat = if (add) value else Zero
+
+private theorem wordMulAddendCons(add: Bool, bit: Bool, tail: Nat):
+    wordMulAddend(add, plus(wordBitValue(bit), plus(tail, tail))) ==
+        plus(wordBitValue(boolAnd(add, bit)), plus(wordMulAddend(add, tail), wordMulAddend(add, tail))) by proof {
+    when (add) { case false => @exact(refl) case true => @exact(refl) }
+}
+
+private theorem wordMulRowStep<width: Nat>(shifted: Bool, digit: Bool, carry: Bool,
+    tail: WordMulRow<width>, leftTail: Nat, rightTail: Nat,
+    higher: wordMulRowValue(tail) == plus(plus(leftTail, rightTail), wordBitValue(wordCarryBit(shifted, digit, carry)))):
+    wordMulRowValue(wordPushKnownBit(wordSumBit(shifted, digit, carry), tail)) ==
+        plus(plus(plus(wordBitValue(shifted), plus(leftTail, leftTail)),
+            plus(wordBitValue(digit), plus(rightTail, rightTail))), wordBitValue(carry)) by proof {
+    @rewrite(wordMulRowPushValue(tail, wordSumBit(shifted, digit, carry)))
+    @exact(wordCarryFoldStep(wordBitValue(shifted), wordBitValue(digit), wordBitValue(carry),
+        wordBitValue(wordSumBit(shifted, digit, carry)), wordBitValue(wordCarryBit(shifted, digit, carry)),
+        leftTail, rightTail, wordMulRowValue(tail), wordFullAdder(shifted, digit, carry),
+        eqSym(wordMulRowValue(tail), plus(plus(leftTail, rightTail), wordBitValue(wordCarryBit(shifted, digit, carry))), higher)))
+}
+
+// `shifted` is the bit entering the low column from the preceding shift.
+private theorem wordShiftAddExact(width: Nat):
+    (upper: Vec<Bool, width>) -> (multiplicand: Vec<Bool, width>) -> (add: Bool) -> (shifted: Bool) -> (carry: Bool) ->
+    wordMulRowValue(wordShiftAdd(width, upper, multiplicand, add, shifted, carry)) ==
+        plus(plus(plus(wordBitValue(shifted), plus(wordUnsigned(width, upper), wordUnsigned(width, upper))),
+            wordMulAddend(add, wordUnsigned(width, multiplicand))), wordBitValue(carry)) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(upper) @intro(multiplicand) @intro(add) @intro(shifted) @intro(carry)
+            when (add) {
+                case true => when (shifted) { case false => @exact(refl) case true => @exact(refl) }
+                case false => when (shifted) { case false => @exact(refl) case true => @exact(refl) }
+            }
+        }
+        case Succ(tail) with ih => {
+            @intro(upper) @intro(multiplicand) @intro(add) @intro(shifted) @intro(carry)
+            when (upper) {
+                case Vec.cons(k, upperBit, upperTail) => when (multiplicand) {
+                    case Vec.cons(j, addBit, addTail) => {
+                        @rewrite(wordMulAddendCons(add, addBit, wordUnsigned(tail, addTail)))
+                        @exact(wordMulRowStep(shifted, boolAnd(add, addBit), carry,
+                            wordShiftAdd(tail, upperTail, addTail, add, upperBit,
+                                wordCarryBit(shifted, boolAnd(add, addBit), carry)),
+                            wordUnsigned(Succ(tail), Vec.cons<Bool, tail>(upperBit, upperTail)),
+                            wordMulAddend(add, wordUnsigned(tail, addTail)),
+                            ih(upperTail, addTail, add, upperBit, wordCarryBit(shifted, boolAnd(add, addBit), carry))))
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem wordMulRowExact(width: Nat, upper: Vec<Bool, width>, multiplicand: Vec<Bool, width>, add: Bool):
+    wordMulRowValue(wordShiftAdd(width, upper, multiplicand, add, false, false)) ==
+    plus(plus(wordUnsigned(width, upper), wordUnsigned(width, upper)), wordMulAddend(add, wordUnsigned(width, multiplicand))) by proof {
+    @have(exactRow,
+        wordMulRowValue(wordShiftAdd(width, upper, multiplicand, add, false, false)) ==
+        plus(plus(plus(wordUnsigned(width, upper), wordUnsigned(width, upper)), wordMulAddend(add, wordUnsigned(width, multiplicand))), Zero)) {
+        @exact(wordShiftAddExact(width, upper, multiplicand, add, false, false))
+    }
+    @rewrite(exactRow)
+    @rewrite(plusZeroRight(plus(plus(wordUnsigned(width, upper), wordUnsigned(width, upper)),
+        wordMulAddend(add, wordUnsigned(width, multiplicand)))))
+    @exact(refl)
+}
+
+private theorem wordMulRowLowSound<width: Nat>(row: WordMulRow<width>, result: Vec<Bool, width>):
+    wordMulRowLow(row) == Option.some<Vec<Bool, width>>(result) ->
+    wordUnsigned(width, result) == wordMulRowValue(row) by proof {
+    when (row) {
+        case WordMulRow(bits, shifted, carry) => when (shifted) {
+            case true => { @intro(impossible) when (impossible) {} }
+            case false => when (carry) {
+                case true => { @intro(impossible) when (impossible) {} }
+                case false => {
+                    @intro(same)
+                    @rewrite(optionSomeInjective(bits, result, same))
+                    @rewrite(plusZeroRight(wordUnsigned(width, result)))
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+private theorem wordMulTimesStep(bit: Bool, tail: Nat, factor: Nat):
+    plus(plus(times(tail, factor), times(tail, factor)), wordMulAddend(bit, factor)) ==
+    times(plus(wordBitValue(bit), plus(tail, tail)), factor) by proof {
+    @rewrite(timesPlusLeft(wordBitValue(bit), plus(tail, tail), factor))
+    @rewrite(timesPlusLeft(tail, tail, factor))
+    @have(digit, times(wordBitValue(bit), factor) == wordMulAddend(bit, factor)) {
+        when (bit) {
+            case false => @exact(refl)
+            case true => { @rewrite(plusZeroRight(factor)) @exact(refl) }
+        }
+    }
+    @rewrite(digit)
+    @exact(plusComm(plus(times(tail, factor), times(tail, factor)), wordMulAddend(bit, factor)))
+}
+
+private theorem wordMulMagnitudeStepSound<width: Nat>(previous: Option<Vec<Bool, width>>,
+    multiplicand: Vec<Bool, width>, bit: Bool, result: Vec<Bool, width>, previousValue: Nat):
+    ((upper: Vec<Bool, width>) -> previous == Option.some<Vec<Bool, width>>(upper) ->
+        wordUnsigned(width, upper) == previousValue) ->
+    wordMulMagnitudeStep(previous, multiplicand, bit) == Option.some<Vec<Bool, width>>(result) ->
+    wordUnsigned(width, result) == plus(plus(previousValue, previousValue), wordMulAddend(bit, wordUnsigned(width, multiplicand))) by proof {
+    when (previous) {
+        case Option.none => { @intro(sound) @intro(impossible) when (impossible) {} }
+        case Option.some(upper) => {
+            @intro(sound) @intro(found)
+            @have(exactRow, wordUnsigned(width, result) ==
+                wordMulRowValue(wordShiftAdd(width, upper, multiplicand, bit, false, false))) {
+                @exact(wordMulRowLowSound(wordShiftAdd(width, upper, multiplicand, bit, false, false), result, found))
+            }
+            @rewrite(exactRow)
+            @rewrite(wordMulRowExact(width, upper, multiplicand, bit))
+            @rewrite(sound(upper, eqRefl(Option.some<Vec<Bool, width>>(upper))))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem wordMulMagnitudeSound<output: Nat>(width: Nat):
+    (multiplier: Vec<Bool, width>) -> (multiplicand: Vec<Bool, output>) -> (result: Vec<Bool, output>) ->
+        wordMulMagnitude<output>(width, multiplier, multiplicand) == Option.some<Vec<Bool, output>>(result) ->
+        wordUnsigned(output, result) == times(wordUnsigned(width, multiplier), wordUnsigned(output, multiplicand)) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(multiplier) @intro(multiplicand) @intro(result) @intro(found)
+            @rewriteBack(optionSomeInjective(vecReplicate(output, false), result, found))
+            @exact(wordUnsignedZeros(output))
+        }
+        case Succ(tail) with ih => {
+            @intro(multiplier) @intro(multiplicand) @intro(result)
+            when (multiplier) {
+                case Vec.cons(k, bit, rest) => {
+                    @intro(found)
+                    @have(product, wordUnsigned(output, result) ==
+                        plus(plus(times(wordUnsigned(tail, rest), wordUnsigned(output, multiplicand)),
+                            times(wordUnsigned(tail, rest), wordUnsigned(output, multiplicand))),
+                            wordMulAddend(bit, wordUnsigned(output, multiplicand)))) {
+                        @exact(wordMulMagnitudeStepSound(wordMulMagnitude<output>(tail, rest, multiplicand),
+                            multiplicand, bit, result, times(wordUnsigned(tail, rest), wordUnsigned(output, multiplicand)),
+                            ih(rest, multiplicand), found))
+                    }
+                    @rewrite(product)
+                    @exact(wordMulTimesStep(bit, wordUnsigned(tail, rest), wordUnsigned(output, multiplicand)))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordMulRowTooLarge(width: Nat, value: Nat, bound: natLe(wordWeight(width), value)):
+    natLe(Succ(value), wordWeight(width)) -> False by proof {
+    @intro(fits)
+    @exact(natLeSuccIrreflexive(value, natLeTransitive(Succ(value), wordWeight(width), value, fits, bound)))
+}
+
+private theorem wordMulRowLowComplete<width: Nat>(row: WordMulRow<width>):
+    natLe(Succ(wordMulRowValue(row)), wordWeight(width)) ->
+    Exists<Vec<Bool, width>, { result: Vec<Bool, width> -> wordMulRowLow(row) == Option.some<Vec<Bool, width>>(result) }> by proof {
+    when (row) {
+        case WordMulRow(bits, shifted, carry) => when (shifted) {
+            case true => {
+                @intro(bound)
+                @have(tooLarge, natLe(wordWeight(width), wordMulRowValue(WordMulRow<width>(bits, true, carry)))) {
+                    @rewrite(plusComm(wordUnsigned(width, bits), plus(wordWeight(width), wordSignWeight(width, carry))))
+                    @rewrite(plusAssoc(wordWeight(width), wordSignWeight(width, carry), wordUnsigned(width, bits)))
+                    @exact(natLePlusPrefix(wordWeight(width), plus(wordSignWeight(width, carry), wordUnsigned(width, bits))))
+                }
+                when (wordMulRowTooLarge(width, wordMulRowValue(WordMulRow<width>(bits, true, carry)), tooLarge, bound)) {}
+            }
+            case false => when (carry) {
+                case true => {
+                    @intro(bound)
+                    @have(tooLarge, natLe(wordWeight(width), wordMulRowValue(WordMulRow<width>(bits, false, true)))) {
+                        @rewrite(plusComm(wordUnsigned(width, bits), wordWeight(width)))
+                        @exact(natLePlusPrefix(wordWeight(width), wordUnsigned(width, bits)))
+                    }
+                    when (wordMulRowTooLarge(width, wordMulRowValue(WordMulRow<width>(bits, false, true)), tooLarge, bound)) {}
+                }
+                case false => {
+                    @intro(bound)
+                    @exact(Exists(bits, eqRefl(Option.some<Vec<Bool, width>>(bits))))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordMulMagnitudeStepComplete<width: Nat>(previous: Option<Vec<Bool, width>>,
+    multiplicand: Vec<Bool, width>, bit: Bool, upper: Vec<Bool, width>, path: previous == Option.some<Vec<Bool, width>>(upper),
+    bound: natLe(Succ(plus(plus(wordUnsigned(width, upper), wordUnsigned(width, upper)),
+        wordMulAddend(bit, wordUnsigned(width, multiplicand)))), wordWeight(width))):
+    Exists<Vec<Bool, width>, { result: Vec<Bool, width> ->
+        wordMulMagnitudeStep(previous, multiplicand, bit) == Option.some<Vec<Bool, width>>(result) }> by proof {
+    @rewrite(path)
+    @have(rowBound, natLe(Succ(wordMulRowValue(wordShiftAdd(width, upper, multiplicand, bit, false, false))), wordWeight(width))) {
+        @rewrite(wordMulRowExact(width, upper, multiplicand, bit))
+        @exact(bound)
+    }
+    @exact(wordMulRowLowComplete(wordShiftAdd(width, upper, multiplicand, bit, false, false), rowBound))
+}
+
+private theorem wordMulTailBound(bit: Bool, tail: Nat, factor: Nat, capacity: Nat):
+    natLe(Succ(times(plus(wordBitValue(bit), plus(tail, tail)), factor)), capacity) ->
+    natLe(Succ(times(tail, factor)), capacity) by proof {
+    @intro(bound)
+    @have(less, natLe(times(tail, factor), times(plus(wordBitValue(bit), plus(tail, tail)), factor))) {
+        @rewriteBack(wordMulTimesStep(bit, tail, factor))
+        @exact(natLeTransitive(times(tail, factor), plus(times(tail, factor), times(tail, factor)),
+            plus(plus(times(tail, factor), times(tail, factor)), wordMulAddend(bit, factor)),
+            natLePlusPrefix(times(tail, factor), times(tail, factor)),
+            natLePlusPrefix(plus(times(tail, factor), times(tail, factor)), wordMulAddend(bit, factor))))
+    }
+    @exact(natLeTransitive(Succ(times(tail, factor)), Succ(times(plus(wordBitValue(bit), plus(tail, tail)), factor)), capacity, less, bound))
+}
+
+public theorem wordMulMagnitudeComplete<output: Nat>(width: Nat):
+    (multiplier: Vec<Bool, width>) -> (multiplicand: Vec<Bool, output>) ->
+        natLe(Succ(times(wordUnsigned(width, multiplier), wordUnsigned(output, multiplicand))), wordWeight(output)) ->
+        Exists<Vec<Bool, output>, { result: Vec<Bool, output> ->
+            wordMulMagnitude<output>(width, multiplier, multiplicand) == Option.some<Vec<Bool, output>>(result) }> by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(multiplier) @intro(multiplicand) @intro(bound)
+            @exact(Exists(vecReplicate(output, false), eqRefl(Option.some<Vec<Bool, output>>(vecReplicate(output, false)))))
+        }
+        case Succ(tail) with ih => {
+            @intro(multiplier) @intro(multiplicand)
+            when (multiplier) {
+                case Vec.cons(k, bit, rest) => {
+                    @intro(bound)
+                    @have(previousBound, natLe(Succ(times(wordUnsigned(tail, rest), wordUnsigned(output, multiplicand))), wordWeight(output))) {
+                        @exact(wordMulTailBound(bit, wordUnsigned(tail, rest), wordUnsigned(output, multiplicand), wordWeight(output), bound))
+                    }
+                    when (ih(rest, multiplicand, previousBound)) {
+                        case Exists(upper, path) => {
+                            @have(rowBound, natLe(Succ(plus(plus(wordUnsigned(output, upper), wordUnsigned(output, upper)),
+                                wordMulAddend(bit, wordUnsigned(output, multiplicand)))), wordWeight(output))) {
+                                @rewrite(wordMulMagnitudeSound(tail, rest, multiplicand, upper, path))
+                                @rewrite(wordMulTimesStep(bit, wordUnsigned(tail, rest), wordUnsigned(output, multiplicand)))
+                                @exact(bound)
+                            }
+                            @exact(wordMulMagnitudeStepComplete(wordMulMagnitude<output>(tail, rest, multiplicand),
+                                multiplicand, bit, upper, path, rowBound))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

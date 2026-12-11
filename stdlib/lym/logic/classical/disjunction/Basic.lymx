@@ -1,0 +1,127 @@
+package lym.logic.classical.disjunction
+
+import lym.logic.*
+import lym.logic.classical.*
+
+// Checked proofs with precisely the explicit excludedMiddle dependency.
+public theorem or_iff_not_imp_left(a: Prop, b: Prop): Iff<Or<a, b>, Not<a> -> b> by proof {
+    @have(forward, Or<a, b> -> Not<a> -> b) {
+        @intro(h)
+        @intro(na)
+        @exact(orElim(a, b, b, h, { ha: a -> falseElimProp(b, na(ha)) }, { hb: b -> hb }))
+    }
+    @have(backward, (Not<a> -> b) -> Or<a, b>) {
+        @intro(h)
+        when (excludedMiddle(a)) {
+            case Or.inl(ha) => @exact(Or.inl<a, b>(ha))
+            case Or.inr(na) => @exact(Or.inr<a, b>(h(na)))
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem or_iff_not_imp_right(a: Prop, b: Prop): Iff<Or<a, b>, Not<b> -> a> by proof {
+    @have(forward, Or<a, b> -> Not<b> -> a) {
+        @intro(h)
+        @intro(nb)
+        @exact(orElim(a, b, a, h, { ha: a -> ha }, { hb: b -> falseElimProp(a, nb(hb)) }))
+    }
+    @have(backward, (Not<b> -> a) -> Or<a, b>) {
+        @intro(h)
+        when (excludedMiddle(b)) {
+            case Or.inl(hb) => @exact(Or.inr<a, b>(hb))
+            case Or.inr(nb) => @exact(Or.inl<a, b>(h(nb)))
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem not_or_of_imp(a: Prop, b: Prop, h: a -> b): Or<Not<a>, b> by proof {
+    when (excludedMiddle(a)) {
+        case Or.inl(ha) => @exact(Or.inr<Not<a>, b>(h(ha)))
+        case Or.inr(na) => @exact(Or.inl<Not<a>, b>(na))
+    }
+}
+
+public theorem or_not_of_imp(a: Prop, b: Prop, h: a -> b): Or<b, Not<a>> by proof {
+    @exact(orComm(Not<a>, b, not_or_of_imp(a, b, h)))
+}
+
+public theorem imp_iff_not_or(a: Prop, b: Prop): Iff<a -> b, Or<Not<a>, b>> by proof {
+    @have(forward, (a -> b) -> Or<Not<a>, b>) {
+        @intro(h)
+        @exact(not_or_of_imp(a, b, h))
+    }
+    @have(backward, Or<Not<a>, b> -> a -> b) {
+        @intro(h)
+        @intro(ha)
+        @exact(orElim(Not<a>, b, b, h, { na: Not<a> -> falseElimProp(b, na(ha)) }, { hb: b -> hb }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem imp_iff_or_not(a: Prop, b: Prop): Iff<a -> b, Or<b, Not<a>>> by proof {
+    @have(forward, (a -> b) -> Or<b, Not<a>>) {
+        @intro(h)
+        @exact(or_not_of_imp(a, b, h))
+    }
+    @have(backward, Or<b, Not<a>> -> a -> b) {
+        @intro(h)
+        @intro(ha)
+        @exact(orElim(b, Not<a>, b, h, { hb: b -> hb }, { na: Not<a> -> falseElimProp(b, na(ha)) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem Function.mtr(a: Prop, b: Prop, h: Not<a> -> Not<b>, hb: b): a by proof {
+    when (excludedMiddle(a)) {
+        case Or.inl(ha) => @exact(ha)
+        case Or.inr(na) => @exact(falseElimProp(a, h(na)(hb)))
+    }
+}
+
+public theorem not_imp_not(a: Prop, b: Prop): Iff<Not<a> -> Not<b>, b -> a> by proof {
+    @have(forward, (Not<a> -> Not<b>) -> b -> a) {
+        @intro(h)
+        @intro(hb)
+        @exact(Function.mtr(a, b, h, hb))
+    }
+    @have(backward, (b -> a) -> Not<a> -> Not<b>) {
+        @intro(h)
+        @intro(na)
+        @intro(hb)
+        @exact(na(h(hb)))
+    }
+    @exact(And(forward, backward))
+}
+
+// Kept as a mathematical theorem even though the Lean name is deprecated.
+public theorem imp_and_neg_imp_iff(p: Prop, q: Prop): Iff<And<p -> q, Not<p> -> q>, q> by proof {
+    @have(forward, And<p -> q, Not<p> -> q> -> q) {
+        @intro(And(positive, negative))
+        @exact(orElim(p, Not<p>, q, excludedMiddle(p), positive, negative))
+    }
+    @have(backward, q -> And<p -> q, Not<p> -> q>) {
+        @intro(hq)
+        @exact(And<p -> q, Not<p> -> q>({ hp: p -> hq }, { np: Not<p> -> hq }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem or_congr_left'(a: Prop, b: Prop, c: Prop, h: Not<c> -> Iff<a, b>): Iff<Or<a, c>, Or<b, c>> by proof {
+    when (excludedMiddle(c)) {
+        case Or.inl(hc) => @exact(And<Or<a, c> -> Or<b, c>, Or<b, c> -> Or<a, c>>(
+            { old: Or<a, c> -> Or.inr<b, c>(hc) }, { old: Or<b, c> -> Or.inr<a, c>(hc) }
+        ))
+        case Or.inr(nc) => @exact(Iff.or(a, c, b, c, h(nc), iffRefl(c)))
+    }
+}
+
+public theorem or_congr_right'(a: Prop, b: Prop, c: Prop, h: Not<a> -> Iff<b, c>): Iff<Or<a, b>, Or<a, c>> by proof {
+    when (excludedMiddle(a)) {
+        case Or.inl(ha) => @exact(And<Or<a, b> -> Or<a, c>, Or<a, c> -> Or<a, b>>(
+            { old: Or<a, b> -> Or.inl<a, c>(ha) }, { old: Or<a, c> -> Or.inl<a, b>(ha) }
+        ))
+        case Or.inr(na) => @exact(Iff.or(a, b, a, c, iffRefl(a), h(na)))
+    }
+}

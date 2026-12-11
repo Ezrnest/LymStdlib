@@ -1,0 +1,17 @@
+package lym.math.int.binary
+
+import lym.core.*
+import lym.math.int.word.*
+import lym.core.Nat.Succ
+
+// The width counts low bits. It is part of the data and can vary between values.
+public inductive class BinaryInteger(lowWidth: Nat, word: SignedWord<lowWidth>): Type
+
+public fun <width: Nat> binaryIntegerAdd(left: SignedWord<width>, right: SignedWord<width>): BinaryInteger #transparent =
+    BinaryInteger(Succ(width), wordAddWide(left, right))
+
+public fun <width: Nat> binaryIntegerSubtract(left: SignedWord<width>, right: SignedWord<width>): BinaryInteger #transparent =
+    BinaryInteger(Succ(width), wordSubWide(left, right))
+
+public fun <width: Nat> binaryIntegerLess(left: SignedWord<width>, right: SignedWord<width>): Bool #transparent =
+    wordLess(left, right)

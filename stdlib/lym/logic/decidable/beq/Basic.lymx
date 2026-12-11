@@ -1,0 +1,91 @@
+package lym.logic.decidable.beq
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.*
+
+universe u, v
+
+public type DecidableEq(A: Sort u) = (left: A) -> (right: A) -> Decidable<left == right>
+
+public type BEq(A: Type u) = (left: A) -> (right: A) -> Bool
+public type LawfulBEq(A: Type u, equal: BEq<A>) = (left: A) -> (right: A) -> Iff<equal(left, right) == true, left == right>
+
+public fun <A: Type u> decidableEqOfBEq(equal: BEq<A>, lawful: LawfulBEq<A, equal>, left: A, right: A): Decidable<left == right> =
+    decisionOfBool(left == right, equal(left, right), lawful(left, right))
+
+public fun <A: Type u> beqOfDecidableEq(equal: DecidableEq<A>, left: A, right: A): Bool = decide(equal(left, right))
+
+public theorem beqOfDecidableEqLawful<A: Type u>(equal: DecidableEq<A>):
+    LawfulBEq<A, { left: A, right: A -> beqOfDecidableEq(equal, left, right) }> by proof {
+    @intro(left) @intro(right) @exact(decideTrueIff(left == right, equal(left, right)))
+}
+
+public theorem decidableEqOfBEqComputes<A: Type u>(equal: BEq<A>, lawful: LawfulBEq<A, equal>, left: A, right: A):
+    decide(decidableEqOfBEq(equal, lawful, left, right)) == equal(left, right) by proof {
+    @exact(decideOfBool(left == right, equal(left, right), lawful(left, right)))
+}
+
+// Bool is a data type: equivalence of its truth tests gives equality by cases.
+// This helper does not use propositional extensionality.
+public theorem boolEqOfTrueIff(left: Bool, right: Bool):
+    (same: Iff<left == true, right == true>) -> left == right by proof {
+    when (left) {
+        case true => when (right) {
+            case true => { @intro(same) @exact(refl) }
+            case false => {
+                @intro(same) @destruct(same, And(forward, backward))
+                @have(impossible, false == true) { @exact(forward(eqRefl(true))) }
+                when (impossible) {}
+            }
+        }
+        case false => when (right) {
+            case true => {
+                @intro(same) @destruct(same, And(forward, backward))
+                @have(impossible, false == true) { @exact(backward(eqRefl(true))) }
+                when (impossible) {}
+            }
+            case false => { @intro(same) @exact(refl) }
+        }
+    }
+}
+
+public theorem not_beq_of_ne<A: Type u>(equal: BEq<A>, lawful: LawfulBEq<A, equal>,
+    a: A, b: A, different: Not<a == b>): Not<equal(a, b) == true> by proof {
+    @intro(matches) @destruct(lawful(a, b), And(toEquality, fromEquality))
+    @exact(different(toEquality(matches)))
+}
+
+// The supplied decision is independent of equal and lawful.
+public theorem beq_eq_decide<A: Type u>(equal: BEq<A>, lawful: LawfulBEq<A, equal>,
+    decision: DecidableEq<A>, a: A, b: A): equal(a, b) == decide(decision(a, b)) by proof {
+    @destruct(lawful(a, b), And(equalToPath, pathToEqual))
+    @destruct(decideTrueIff(a == b, decision(a, b)), And(decideToPath, pathToDecide))
+    @exact(boolEqOfTrueIff(equal(a, b), decide(decision(a, b)), And(
+        { h: equal(a, b) == true -> pathToDecide(equalToPath(h)) },
+        { h: decide(decision(a, b)) == true -> pathToEqual(decideToPath(h)) })))
+}
+
+public theorem beq_eq_beq<A: Type u, B: Type v>(
+    leftEqual: BEq<A>, leftLawful: LawfulBEq<A, leftEqual>,
+    rightEqual: BEq<B>, rightLawful: LawfulBEq<B, rightEqual>,
+    a1: A, a2: A, b1: B, b2: B):
+    Iff<leftEqual(a1, a2) == rightEqual(b1, b2), Iff<a1 == a2, b1 == b2>> by proof {
+    @destruct(leftLawful(a1, a2), And(leftToPath, pathToLeft))
+    @destruct(rightLawful(b1, b2), And(rightToPath, pathToRight))
+    @have(forward, leftEqual(a1, a2) == rightEqual(b1, b2) -> Iff<a1 == a2, b1 == b2>) {
+        @intro(same)
+        @exact(And(
+            { path: a1 == a2 -> rightToPath(eqTrans(rightEqual(b1, b2), leftEqual(a1, a2), true,
+                eqSym(leftEqual(a1, a2), rightEqual(b1, b2), same), pathToLeft(path))) },
+            { path: b1 == b2 -> leftToPath(eqTrans(leftEqual(a1, a2), rightEqual(b1, b2), true,
+                same, pathToRight(path))) }))
+    }
+    @have(backward, Iff<a1 == a2, b1 == b2> -> leftEqual(a1, a2) == rightEqual(b1, b2)) {
+        @intro(same) @destruct(same, And(toRight, toLeft))
+        @exact(boolEqOfTrueIff(leftEqual(a1, a2), rightEqual(b1, b2), And(
+            { matches: leftEqual(a1, a2) == true -> pathToRight(toRight(leftToPath(matches))) },
+            { matches: rightEqual(b1, b2) == true -> pathToLeft(toLeft(rightToPath(matches))) })))
+    }
+    @exact(And(forward, backward))
+}

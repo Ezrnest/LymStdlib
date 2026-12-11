@@ -1,0 +1,21 @@
+package lym.text.decimal.token
+
+import lym.core.List
+import lym.core.Option
+import lym.collections.listSize
+import lym.collections.Option.map
+import lym.core.Char
+import lym.text.decimal.model.DecimalDigit
+import lym.text.decimal.*
+import lym.text.decimal.bits.decimalBits
+
+// The magnitude is little-endian; consumed is relative to the start of the supplied UTF-16 input.
+public inductive class DecimalTokenBits(magnitude: List<Bool>, consumed: Nat, rest: List<Char>): Type
+
+internal fun decimalTokenFromPrefix(prefix: DecimalTokenPrefix): DecimalTokenBits #transparent {
+    val digits = decimalTokenPrefixDigits(prefix)
+    return DecimalTokenBits(decimalBits(digits), listSize(digits), decimalTokenPrefixRest(prefix))
+}
+
+public fun scanDecimalTokenBits(units: List<Char>, classify: Char -> Option<DecimalDigit>): Option<DecimalTokenBits> #transparent =
+    Option.map(scanDecimalPrefixWith(units, classify), decimalTokenFromPrefix)

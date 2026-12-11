@@ -1,0 +1,28 @@
+package lym.math.int.word.bits.spec
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.word.*
+import lym.math.int.word.bits.*
+import lym.math.int.word.bits.list.value.wordListValue
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+
+private theorem wordListProductByValues(left: List<Bool>, right: List<Bool>, a: Nat, b: Nat,
+    valueLeft: wordListValue(left) == a, valueRight: wordListValue(right) == b):
+    wordListValue(wordListMultiply(right, left)) == times(b, a) by proof {
+    @rewrite(wordListMultiplyExact(right, left))
+    @rewrite(valueLeft)
+    @rewrite(valueRight)
+    @exact(refl)
+}
+
+public theorem wordListsRepresentProduct<width: Nat>(left: Vec<Bool, width>, right: Vec<Bool, width>):
+    wordListValue(wordListMultiply(wordTrimBits(right), wordTrimBits(left))) ==
+        times(wordUnsigned(width, right), wordUnsigned(width, left)) by proof {
+    @exact(wordListProductByValues(wordTrimBits(left), wordTrimBits(right), wordUnsigned(width, left), wordUnsigned(width, right),
+        wordTrimBitsValue(left), wordTrimBitsValue(right)))
+}

@@ -1,0 +1,49 @@
+package lym.logic.membership
+
+import lym.logic.conditional.laws.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.*
+
+universe u, v
+
+// Membership is an explicit predicate, preserving the element and container types.
+public theorem Membership.mem.ne_of_notMem<A: Type u, B: Type v>(member: A -> B -> Prop,
+    present: A, absent: A, container: B, belongs: member(present, container), missing: Not<member(absent, container)>):
+    Not<present == absent> by proof {
+    @intro(same)
+    @exact(missing(subst({ value: A -> member(value, container) }, present, absent, same, belongs)))
+}
+
+public theorem Membership.mem.ne_of_notMem'<A: Type u, B: Type v>(member: A -> B -> Prop,
+    value: A, present: B, absent: B, belongs: member(value, present), missing: Not<member(value, absent)>):
+    Not<present == absent> by proof {
+    @intro(same)
+    @exact(missing(subst({ container: B -> member(value, container) }, present, absent, same, belongs)))
+}
+
+public theorem mem_dite<A: Type u, B: Type v>(member: A -> B -> Prop,
+    P: Prop, decision: Decidable<P>, value: A, yes: P -> B, no: Not<P> -> B):
+    Iff<member(value, dite(P, decision, yes, no)),
+        And<(h: P) -> member(value, yes(h)), (h: Not<P>) -> member(value, no(h))>> by proof {
+    @exact(dite_property_iff_and(P, decision, yes, no, { container: B -> member(value, container) }))
+}
+
+public theorem dite_mem<A: Type u, B: Type v>(member: A -> B -> Prop,
+    P: Prop, decision: Decidable<P>, yes: P -> A, no: Not<P> -> A, container: B):
+    Iff<member(dite(P, decision, yes, no), container),
+        And<(h: P) -> member(yes(h), container), (h: Not<P>) -> member(no(h), container)>> by proof {
+    @exact(dite_property_iff_and(P, decision, yes, no, { value: A -> member(value, container) }))
+}
+
+public theorem mem_ite<A: Type u, B: Type v>(member: A -> B -> Prop,
+    P: Prop, decision: Decidable<P>, value: A, yes: B, no: B):
+    Iff<member(value, ite(P, decision, yes, no)), And<P -> member(value, yes), Not<P> -> member(value, no)>> by proof {
+    @exact(mem_dite(member, P, decision, value, { h: P -> yes }, { h: Not<P> -> no }))
+}
+
+public theorem ite_mem<A: Type u, B: Type v>(member: A -> B -> Prop,
+    P: Prop, decision: Decidable<P>, yes: A, no: A, container: B):
+    Iff<member(ite(P, decision, yes, no), container), And<P -> member(yes, container), Not<P> -> member(no, container)>> by proof {
+    @exact(dite_mem(member, P, decision, { h: P -> yes }, { h: Not<P> -> no }, container))
+}

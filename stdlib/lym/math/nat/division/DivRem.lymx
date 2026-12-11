@@ -1,0 +1,49 @@
+package lym.math.nat.division
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.divrem.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public inductive class NatDivRem<dividend: Nat, divisor: Nat>(
+    quotient: Nat,
+    remainder: Nat,
+    decomposition: dividend == plus(times(divisor, quotient), remainder),
+    smaller: Lt<remainder, divisor>
+): Type
+
+public fun <dividend: Nat, divisor: Nat> natDivRemQuotient(parts: NatDivRem<dividend, divisor>): Nat #transparent = when (parts) {
+    case NatDivRem(quotient, _, _, _) => quotient
+}
+
+public fun <dividend: Nat, divisor: Nat> natDivRemRemainder(parts: NatDivRem<dividend, divisor>): Nat #transparent = when (parts) {
+    case NatDivRem(_, remainder, _, _) => remainder
+}
+
+public theorem natDivRemDecomposition<dividend: Nat, divisor: Nat>(parts: NatDivRem<dividend, divisor>):
+    dividend == plus(times(divisor, natDivRemQuotient(parts)), natDivRemRemainder(parts)) by proof {
+    when (parts) {
+        case NatDivRem(_, _, decomposition, _) => @exact(decomposition)
+    }
+}
+
+public theorem natDivRemSmaller<dividend: Nat, divisor: Nat>(parts: NatDivRem<dividend, divisor>):
+    Lt<natDivRemRemainder(parts), divisor> by proof {
+    when (parts) {
+        case NatDivRem(_, _, _, smaller) => @exact(smaller)
+    }
+}
+
+public fun natDivRemSucc(dividend: Nat, predecessorDivisor: Nat): NatDivRem<dividend, Succ(predecessorDivisor)> {
+    val parts = natDivRemSuccValues(dividend, predecessorDivisor)
+    return NatDivRem<dividend, Succ(predecessorDivisor)>(Pair.first(parts), Pair.second(parts),
+        natDivRemSuccDecomposition(dividend, predecessorDivisor), natRemainderBounded(dividend, predecessorDivisor))
+}
+
+public fun natDivRem(dividend: Nat, divisor: Nat, positive: Lt<Zero, divisor>): NatDivRem<dividend, divisor> = when (divisor) {
+    case Zero => falseElim<NatDivRem<dividend, Zero>>(positive)
+    case Succ(predecessorDivisor) => natDivRemSucc(dividend, predecessorDivisor)
+}

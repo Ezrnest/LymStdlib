@@ -1,0 +1,58 @@
+package lym.math.int.word.spec.column
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.carry.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.logic.bool.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordComplementStep(bit: Bool, a: Nat, b: Nat):
+    plus(plus(plus(wordBitValue(bit), plus(a, a)), plus(wordBitValue(boolNot(bit)), plus(b, b))), Succ(Zero)) ==
+        plus(plus(a, Succ(b)), plus(a, Succ(b))) by proof {
+    @rewrite(wordRegroup(wordBitValue(bit), plus(a, a), wordBitValue(boolNot(bit)), plus(b, b)))
+    @have(first, plus(wordBitValue(bit), wordBitValue(boolNot(bit))) == Succ(Zero)) {
+        when (bit) { case false => @exact(refl) case true => @exact(refl) }
+    }
+    @rewrite(first)
+    @rewrite(wordRegroup(a, a, b, b))
+    @rewrite(plusSuccRight(a, b))
+    @rewrite(plusSuccRight(plus(plus(a, b), plus(a, b)), Zero))
+    @rewrite(plusZeroRight(plus(plus(a, b), plus(a, b))))
+    @rewrite(plusSuccRight(plus(a, b), plus(a, b)))
+    @exact(refl)
+}
+
+private theorem wordComplementRetainSuccessor(a: Nat, b: Nat):
+    plus(a, Succ(b)) == plus(plus(a, b), Succ(Zero)) by proof {
+    @rewrite(plusSuccRight(a, b))
+    @rewrite(plusSuccRight(plus(a, b), Zero))
+    @rewrite(plusZeroRight(plus(a, b)))
+    @exact(refl)
+}
+
+public theorem wordUnsignedComplement(width: Nat): (bits: Vec<Bool, width>) ->
+    plus(plus(wordUnsigned(width, bits), wordUnsignedMode(width, bits, true)), Succ(Zero)) == wordWeight(width) by proof {
+    @induct(width) {
+        case Zero => { @intro(bits) @exact(refl) }
+        case Succ(remaining) with ih => {
+            @intro(bits)
+            @have(complement, plus(wordUnsigned(remaining, vecTail(bits)), Succ(wordUnsignedMode(remaining, vecTail(bits), true))) == wordWeight(remaining)) {
+                @rewrite(wordComplementRetainSuccessor(wordUnsigned(remaining, vecTail(bits)),
+                    wordUnsignedMode(remaining, vecTail(bits), true)))
+                @exact(ih(vecTail(bits)))
+            }
+            @rewrite(wordWeightSucc(remaining))
+            @rewriteBack(complement)
+            @exact(wordComplementStep(vecHead(bits), wordUnsigned(remaining, vecTail(bits)), wordUnsignedMode(remaining, vecTail(bits), true)))
+        }
+    }
+}

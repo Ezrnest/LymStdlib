@@ -1,0 +1,47 @@
+package lym.math.int.word.range.comparison
+
+import lym.collections.vector.*
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.bool.*
+import lym.math.int.word.*
+import lym.math.int.word.range.*
+
+private theorem wordUnsignedLessZero(width: Nat): (bits: Vec<Bool, width>) -> (earlier: Bool) ->
+    wordUnsignedLess(width, vecReplicate(width, false), bits, earlier) == boolOr(earlier, wordBitsContain(width, bits, true)) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits) @intro(earlier)
+            when (earlier) { case true => @exact(refl); case false => @exact(refl) }
+        }
+        case Succ(tail) with ih => {
+            @intro(bits) @intro(earlier)
+            when (bits) {
+                case Vec.cons(k, head, rest) => when (head) {
+                    case false => @exact(ih(rest, earlier))
+                    case true => {
+                        @rewrite(ih(rest, true))
+                        when (earlier) { case true => @exact(refl); case false => @exact(refl) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem wordLessZeroPositive<width: Nat>(value: SignedWord<width>):
+    wordLess(wordZero(width), value) == wordPositive(value) by proof {
+    when (value) {
+        case SignedWord(bits, negative) => when (negative) {
+            case true => @exact(refl)
+            case false => @exact(wordUnsignedLessZero(width)(bits, false))
+        }
+    }
+}
+
+public theorem wordPositiveFromComparison<width: Nat>(value: SignedWord<width>,
+    positive: wordLess(wordZero(width), value) == true): wordPositive(value) == true by proof {
+    @exact(eqTrans(wordPositive(value), wordLess(wordZero(width), value), true,
+        eqSym(wordLess(wordZero(width), value), wordPositive(value), wordLessZeroPositive(value)), positive))
+}

@@ -1,0 +1,44 @@
+package lym.math.int.word.spec.value
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public fun wordWeight(width: Nat): Nat #transparent = when (width) {
+    case Zero => Succ(Zero)
+    case Succ(remaining) => {
+        val lower = wordWeight(remaining)
+        plus(lower, lower)
+    }
+}
+
+public theorem wordWeightSucc(width: Nat): wordWeight(Succ(width)) == plus(wordWeight(width), wordWeight(width)) by proof {
+    @exact(refl)
+}
+
+public fun wordUnsigned(width: Nat, bits: Vec<Bool, width>): Nat #transparent = when (width) {
+    case Zero => Zero
+    case Succ(remaining) => {
+        val tail = wordUnsigned(remaining, vecTail(bits))
+        plus(wordBitValue(vecHead(bits)), plus(tail, tail))
+    }
+}
+
+public theorem wordUnsignedCons<width: Nat>(head: Bool, tail: Vec<Bool, width>):
+    wordUnsigned(Succ(width), Vec.cons<Bool, width>(head, tail)) ==
+    plus(wordBitValue(head), plus(wordUnsigned(width, tail), wordUnsigned(width, tail))) by proof {
+    @exact(refl)
+}
+
+public theorem wordUnsignedZeros(width: Nat): wordUnsigned(width, vecReplicate(width, false)) == Zero by proof {
+    @induct(width) {
+        case Zero => @exact(refl)
+        case Succ(tail) with ih => { @rewrite(ih) @exact(refl) }
+    }
+}

@@ -1,0 +1,5 @@
+package lym.collections.filter
+
+universe u
+
+public fun <A: Type u> List<A>.filter(predicate: A -> Bool): List<A> = listFilter(this, predicate)

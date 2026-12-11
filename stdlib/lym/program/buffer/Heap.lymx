@@ -1,0 +1,51 @@
+package lym.program.buffer
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.listSize
+import lym.collections.update.*
+
+public type BufferHeap(A: Type) = List<List<A>>
+
+// An identifier is the allocation index in one explicitly threaded heap.
+// Older objects keep their original indices. There is no deallocation.
+public fun <A: Type> bufferAllocate(heap: BufferHeap<A>, contents: List<A>): Pair<Nat, BufferHeap<A>> #transparent =
+    (listSize(heap), listAppend(heap, List.cons<List<A>>(contents, List.nil<List<A>>)))
+
+public theorem bufferAllocationFresh<A: Type>(heap: BufferHeap<A>): Not<listInBounds(heap, listSize(heap))> by proof {
+    @induct(heap) {
+        case List.nil => { @intro(impossible) @exact(impossible) }
+        case List.cons(head, tail) with ih => @exact(ih)
+    }
+}
+
+public theorem bufferAllocationDistinct<A: Type>(heap: BufferHeap<A>, contents: List<A>, id: Nat,
+    live: listInBounds(heap, id)):
+    Not<id == Pair.first<Nat, BufferHeap<A>>(bufferAllocate(heap, contents))> by proof {
+    @intro(same)
+    @exact(bufferAllocationFresh(heap)(subst({ position: Nat -> listInBounds(heap, position) }, id, listSize(heap), same, live)))
+}
+
+public theorem bufferAllocationAppends<A: Type>(heap: BufferHeap<A>): (contents: List<A>) ->
+    listAtValue(Pair.second<Nat, BufferHeap<A>>(bufferAllocate<A>(heap, contents)),
+        Pair.first<Nat, BufferHeap<A>>(bufferAllocate<A>(heap, contents)), contents) by proof {
+    @induct(heap) {
+        case List.nil => { @intro(contents) @exact(refl) }
+        case List.cons(head, tail) with ih => { @intro(contents) @exact(ih(contents)) }
+    }
+}
+
+public theorem bufferAllocationPreserves<A: Type>(heap: BufferHeap<A>):
+    (contents: List<A>) -> (id: Nat) -> (old: List<A>) -> listAtValue(heap, id, old) ->
+    listAtValue(Pair.second<Nat, BufferHeap<A>>(bufferAllocate<A>(heap, contents)), id, old) by proof {
+    @induct(heap) {
+        case List.nil => { @intro(contents) @intro(id) @intro(old) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(contents) @intro(id) when (id) {
+                case Zero => { @intro(old) @intro(found) @exact(found) }
+                case Succ(index) => { @intro(old) @intro(found) @exact(ih(contents, index, old, found)) }
+            }
+        }
+    }
+}

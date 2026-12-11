@@ -1,0 +1,60 @@
+package lym.text.decimal.bits
+
+import lym.collections.*
+import lym.core.*
+import lym.math.int.word.bits.list.wordListConsKnown
+import lym.text.decimal.model.DecimalDigit
+
+// Finite digit encodings and results share the same little-endian bit convention.
+internal fun decimalDigitBits(digit: DecimalDigit): List<Bool> #transparent = when (digit) {
+    case DecimalDigit.zero => List.nil<Bool>
+    case DecimalDigit.one => List.cons<Bool>(true, List.nil<Bool>)
+    case DecimalDigit.two => List.cons<Bool>(false, List.cons<Bool>(true, List.nil<Bool>))
+    case DecimalDigit.three => List.cons<Bool>(true, List.cons<Bool>(true, List.nil<Bool>))
+    case DecimalDigit.four => List.cons<Bool>(false, List.cons<Bool>(false, List.cons<Bool>(true, List.nil<Bool>)))
+    case DecimalDigit.five => List.cons<Bool>(true, List.cons<Bool>(false, List.cons<Bool>(true, List.nil<Bool>)))
+    case DecimalDigit.six => List.cons<Bool>(false, List.cons<Bool>(true, List.cons<Bool>(true, List.nil<Bool>)))
+    case DecimalDigit.seven => List.cons<Bool>(true, List.cons<Bool>(true, List.cons<Bool>(true, List.nil<Bool>)))
+    case DecimalDigit.eight => List.cons<Bool>(false, List.cons<Bool>(false, List.cons<Bool>(false, List.cons<Bool>(true, List.nil<Bool>))))
+    case DecimalDigit.nine => List.cons<Bool>(true, List.cons<Bool>(false, List.cons<Bool>(false, List.cons<Bool>(true, List.nil<Bool>))))
+}
+
+// For input bit b and carry c, 10*b+c = output+2*next. The carry always stays in 0..9.
+internal fun decimalCarryBit(carry: DecimalDigit): Bool #transparent = when (carry) {
+    case DecimalDigit.zero => false
+    case DecimalDigit.one => true
+    case DecimalDigit.two => false
+    case DecimalDigit.three => true
+    case DecimalDigit.four => false
+    case DecimalDigit.five => true
+    case DecimalDigit.six => false
+    case DecimalDigit.seven => true
+    case DecimalDigit.eight => false
+    case DecimalDigit.nine => true
+}
+
+internal fun decimalNextCarry(carry: DecimalDigit, bit: Bool): DecimalDigit #transparent = when (carry) {
+    case DecimalDigit.zero => if (bit) DecimalDigit.five else DecimalDigit.zero
+    case DecimalDigit.one => if (bit) DecimalDigit.five else DecimalDigit.zero
+    case DecimalDigit.two => if (bit) DecimalDigit.six else DecimalDigit.one
+    case DecimalDigit.three => if (bit) DecimalDigit.six else DecimalDigit.one
+    case DecimalDigit.four => if (bit) DecimalDigit.seven else DecimalDigit.two
+    case DecimalDigit.five => if (bit) DecimalDigit.seven else DecimalDigit.two
+    case DecimalDigit.six => if (bit) DecimalDigit.eight else DecimalDigit.three
+    case DecimalDigit.seven => if (bit) DecimalDigit.eight else DecimalDigit.three
+    case DecimalDigit.eight => if (bit) DecimalDigit.nine else DecimalDigit.four
+    case DecimalDigit.nine => if (bit) DecimalDigit.nine else DecimalDigit.four
+}
+
+internal fun decimalBitStep(carry: DecimalDigit, bits: List<Bool>): List<Bool> #transparent = when (bits) {
+    case List.nil => decimalDigitBits(carry)
+    case List.cons(bit, tail) =>
+        wordListConsKnown(decimalCarryBit(carry), decimalBitStep(decimalNextCarry(carry, bit), tail))
+}
+
+internal fun decimalBitsAcc(digits: List<DecimalDigit>, value: List<Bool>): List<Bool> #transparent = when (digits) {
+    case List.nil => value
+    case List.cons(head, tail) => decimalBitsAcc(tail, decimalBitStep(head, value))
+}
+
+public fun decimalBits(digits: List<DecimalDigit>): List<Bool> #transparent = decimalBitsAcc(digits, List.nil<Bool>)

@@ -1,0 +1,177 @@
+package lym.logic.bounded
+
+import lym.logic.*
+
+universe u
+
+// The second predicate may depend on the evidence that its bound holds.
+public type BAll(A: Sort u, p: A -> Prop, P: (x: A) -> p(x) -> Prop) = (x: A) -> (h: p(x)) -> P(x, h)
+public type BEx(A: Sort u, p: A -> Prop, P: (x: A) -> p(x) -> Prop) =
+    Exists<A, { x: A -> Exists<p(x), { h: p(x) -> P(x, h) }> }>
+
+public theorem bex_def<A: Sort u>(p: A -> Prop, q: A -> Prop):
+    Iff<BEx<A, p, { x: A, h: p(x) -> q(x) }>, Exists<A, { x: A -> And<p(x), q(x)> }>> by proof {
+    @have(forward, BEx<A, p, { x: A, h: p(x) -> q(x) }> -> Exists<A, { x: A -> And<p(x), q(x)> }>) {
+        @intro(Exists(x, Exists(h, property))) @exact(Exists(x, And(h, property)))
+    }
+    @have(backward, Exists<A, { x: A -> And<p(x), q(x)> }> -> BEx<A, p, { x: A, h: p(x) -> q(x) }>) {
+        @intro(Exists(x, And(h, property))) @exact(Exists(x, Exists(h, property)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem BEx.elim<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop, b: Prop,
+    witness: BEx<A, p, P>, each: (x: A) -> (h: p(x)) -> P(x, h) -> b): b by proof {
+    @destruct(witness, Exists(x, Exists(h, property))) @exact(each(x, h, property))
+}
+
+public theorem BEx.intro<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop,
+    x: A, h: p(x), property: P(x, h)): BEx<A, p, P> by proof {
+    @exact(Exists(x, Exists(h, property)))
+}
+
+public theorem BAll.imp_right<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop, Q: (x: A) -> p(x) -> Prop,
+    step: (x: A) -> (h: p(x)) -> P(x, h) -> Q(x, h), all: BAll<A, p, P>): BAll<A, p, Q> by proof {
+    @intro(x) @intro(h) @exact(step(x, h, all(x, h)))
+}
+
+public theorem BEx.imp_right<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop, Q: (x: A) -> p(x) -> Prop,
+    step: (x: A) -> (h: p(x)) -> P(x, h) -> Q(x, h), witness: BEx<A, p, P>): BEx<A, p, Q> by proof {
+    @destruct(witness, Exists(x, Exists(h, property))) @exact(Exists(x, Exists(h, step(x, h, property))))
+}
+
+public theorem BAll.imp_left<A: Sort u>(p: A -> Prop, q: A -> Prop, r: A -> Prop,
+    step: (x: A) -> p(x) -> q(x), all: BAll<A, q, { x: A, h: q(x) -> r(x) }>):
+    BAll<A, p, { x: A, h: p(x) -> r(x) }> by proof {
+    @intro(x) @intro(h) @exact(all(x, step(x, h)))
+}
+
+public theorem BEx.imp_left<A: Sort u>(p: A -> Prop, q: A -> Prop, r: A -> Prop,
+    step: (x: A) -> p(x) -> q(x), witness: BEx<A, p, { x: A, h: p(x) -> r(x) }>):
+    BEx<A, q, { x: A, h: q(x) -> r(x) }> by proof {
+    @destruct(witness, Exists(x, Exists(h, property))) @exact(Exists(x, Exists(step(x, h), property)))
+}
+
+public theorem exists_mem_of_exists<A: Sort u>(p: A -> Prop, q: A -> Prop, all: (x: A) -> p(x), witness: Exists<A, q>):
+    BEx<A, p, { x: A, h: p(x) -> q(x) }> by proof {
+    @destruct(witness, Exists(x, property)) @exact(Exists(x, Exists(all(x), property)))
+}
+
+public theorem exists_of_exists_mem<A: Sort u>(p: A -> Prop, q: A -> Prop, witness: BEx<A, p, { x: A, h: p(x) -> q(x) }>):
+    Exists<A, q> by proof {
+    @destruct(witness, Exists(x, Exists(h, property))) @exact(Exists(x, property))
+}
+
+public theorem not_exists_mem<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop):
+    Iff<Not<BEx<A, p, P>>, BAll<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>> by proof {
+    @have(forward, Not<BEx<A, p, P>> -> BAll<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>) {
+        @intro(noWitness) @intro(x) @intro(h) @intro(property) @exact(noWitness(Exists(x, Exists(h, property))))
+    }
+    @have(backward, BAll<A, p, { x: A, h: p(x) -> Not<P(x, h)> }> -> Not<BEx<A, p, P>>) {
+        @intro(all) @intro(Exists(x, Exists(h, property))) @exact(all(x, h, property))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem not_forall₂_of_exists₂_not<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop,
+    witness: BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>): Not<BAll<A, p, P>> by proof {
+    @intro(all) @destruct(witness, Exists(x, Exists(h, refutation))) @exact(refutation(all(x, h)))
+}
+
+public theorem forall₂_and<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop, Q: (x: A) -> p(x) -> Prop):
+    Iff<BAll<A, p, { x: A, h: p(x) -> And<P(x, h), Q(x, h)> }>, And<BAll<A, p, P>, BAll<A, p, Q>>> by proof {
+    @have(forward, BAll<A, p, { x: A, h: p(x) -> And<P(x, h), Q(x, h)> }> -> And<BAll<A, p, P>, BAll<A, p, Q>>) {
+        @intro(all)
+        @exact(And({ x: A, h: p(x) -> andLeft(P(x, h), Q(x, h), all(x, h)) },
+            { x: A, h: p(x) -> andRight(P(x, h), Q(x, h), all(x, h)) }))
+    }
+    @have(backward, And<BAll<A, p, P>, BAll<A, p, Q>> -> BAll<A, p, { x: A, h: p(x) -> And<P(x, h), Q(x, h)> }>) {
+        @intro(And(allP, allQ)) @intro(x) @intro(h) @exact(And(allP(x, h), allQ(x, h)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forall_and_left<A: Sort u>(inhabited: Nonempty<A>, q: Prop, p: A -> Prop):
+    Iff<((x: A) -> And<q, p(x)>), And<q, (x: A) -> p(x)>> by proof {
+    @have(forward, ((x: A) -> And<q, p(x)>) -> And<q, (x: A) -> p(x)>) {
+        @intro(all) @destruct(inhabited, Nonempty(x))
+        @exact(And(andLeft(q, p(x), all(x)), { y: A -> andRight(q, p(y), all(y)) }))
+    }
+    @have(backward, And<q, (x: A) -> p(x)> -> (x: A) -> And<q, p(x)>) {
+        @intro(And(property, all)) @intro(x) @exact(And(property, all(x)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forall_and_right<A: Sort u>(inhabited: Nonempty<A>, p: A -> Prop, q: Prop):
+    Iff<((x: A) -> And<p(x), q>), And<((x: A) -> p(x)), q>> by proof {
+    @have(forward, ((x: A) -> And<p(x), q>) -> And<((x: A) -> p(x)), q>) {
+        @intro(all) @destruct(inhabited, Nonempty(x))
+        @exact(And({ y: A -> andLeft(p(y), q, all(y)) }, andRight(p(x), q, all(x))))
+    }
+    @have(backward, And<((x: A) -> p(x)), q> -> (x: A) -> And<p(x), q>) {
+        @intro(And(all, property)) @intro(x) @exact(And(all(x), property))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem exists_mem_or<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop, Q: (x: A) -> p(x) -> Prop):
+    Iff<BEx<A, p, { x: A, h: p(x) -> Or<P(x, h), Q(x, h)> }>, Or<BEx<A, p, P>, BEx<A, p, Q>>> by proof {
+    @have(forward, BEx<A, p, { x: A, h: p(x) -> Or<P(x, h), Q(x, h)> }> -> Or<BEx<A, p, P>, BEx<A, p, Q>>) {
+        @intro(Exists(x, Exists(h, either)))
+        when (either) {
+            case Or.inl(property) => @exact(Or.inl<BEx<A, p, P>, BEx<A, p, Q>>(Exists(x, Exists(h, property))))
+            case Or.inr(property) => @exact(Or.inr<BEx<A, p, P>, BEx<A, p, Q>>(Exists(x, Exists(h, property))))
+        }
+    }
+    @have(backward, Or<BEx<A, p, P>, BEx<A, p, Q>> -> BEx<A, p, { x: A, h: p(x) -> Or<P(x, h), Q(x, h)> }>) {
+        @intro(either)
+        when (either) {
+            case Or.inl(left) => {
+                @destruct(left, Exists(x, Exists(h, property))) @exact(Exists(x, Exists(h, Or.inl<P(x, h), Q(x, h)>(property))))
+            }
+            case Or.inr(right) => {
+                @destruct(right, Exists(x, Exists(h, property))) @exact(Exists(x, Exists(h, Or.inr<P(x, h), Q(x, h)>(property))))
+            }
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forall₂_or_left<A: Sort u>(p: A -> Prop, q: A -> Prop, r: A -> Prop):
+    Iff<((x: A) -> Or<p(x), q(x)> -> r(x)), And<((x: A) -> p(x) -> r(x)), ((x: A) -> q(x) -> r(x))>> by proof {
+    @have(forward, ((x: A) -> Or<p(x), q(x)> -> r(x)) -> And<((x: A) -> p(x) -> r(x)), ((x: A) -> q(x) -> r(x))>) {
+        @intro(all)
+        @exact(And({ x: A, h: p(x) -> all(x, Or.inl<p(x), q(x)>(h)) }, { x: A, h: q(x) -> all(x, Or.inr<p(x), q(x)>(h)) }))
+    }
+    @have(backward, And<((x: A) -> p(x) -> r(x)), ((x: A) -> q(x) -> r(x))> -> (x: A) -> Or<p(x), q(x)> -> r(x)) {
+        @intro(And(left, right)) @intro(x) @intro(either) @exact(orElim(p(x), q(x), r(x), either, left(x), right(x)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem exists_mem_or_left<A: Sort u>(p: A -> Prop, q: A -> Prop, r: A -> Prop):
+    Iff<BEx<A, { x: A -> Or<p(x), q(x)> }, { x: A, h: Or<p(x), q(x)> -> r(x) }>,
+        Or<BEx<A, p, { x: A, h: p(x) -> r(x) }>, BEx<A, q, { x: A, h: q(x) -> r(x) }>>> by proof {
+    @have(forward, BEx<A, { x: A -> Or<p(x), q(x)> }, { x: A, h: Or<p(x), q(x)> -> r(x) }> ->
+        Or<BEx<A, p, { x: A, h: p(x) -> r(x) }>, BEx<A, q, { x: A, h: q(x) -> r(x) }>>) {
+        @intro(Exists(x, Exists(either, property)))
+        when (either) {
+            case Or.inl(h) => @exact(Or.inl<BEx<A, p, { y: A, hp: p(y) -> r(y) }>, BEx<A, q, { y: A, hq: q(y) -> r(y) }>>(Exists(x, Exists(h, property))))
+            case Or.inr(h) => @exact(Or.inr<BEx<A, p, { y: A, hp: p(y) -> r(y) }>, BEx<A, q, { y: A, hq: q(y) -> r(y) }>>(Exists(x, Exists(h, property))))
+        }
+    }
+    @have(backward, Or<BEx<A, p, { x: A, h: p(x) -> r(x) }>, BEx<A, q, { x: A, h: q(x) -> r(x) }>> ->
+        BEx<A, { x: A -> Or<p(x), q(x)> }, { x: A, h: Or<p(x), q(x)> -> r(x) }>) {
+        @intro(either)
+        when (either) {
+            case Or.inl(left) => {
+                @destruct(left, Exists(x, Exists(h, property))) @exact(Exists(x, Exists(Or.inl<p(x), q(x)>(h), property)))
+            }
+            case Or.inr(right) => {
+                @destruct(right, Exists(x, Exists(h, property))) @exact(Exists(x, Exists(Or.inr<p(x), q(x)>(h), property)))
+            }
+        }
+    }
+    @exact(And(forward, backward))
+}

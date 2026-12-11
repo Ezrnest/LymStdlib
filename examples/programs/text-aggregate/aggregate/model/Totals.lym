@@ -1,0 +1,104 @@
+package aggregate.model
+
+import lym.collections.*
+import lym.collections.map.*
+import lym.collections.map.indexed.*
+import lym.core.*
+import lym.math.nat.plus
+import lym.math.nat.compare.natDecidableEq
+import lym.text.*
+import lym.text.operations.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public inductive class AggregateReport(totals: List<Pair<Nat, Nat>>, labels: List<String>, diagnostics: List<Nat>): Type
+public inductive class MapUpdates(original: Option<Nat>, changed: Option<Nat>, retained: Option<Nat>): Type
+
+private inductive class Record: Type {
+    case accept(key: Nat, amount: Nat, label: String): Record
+    case reject(line: Nat): Record
+}
+
+private fun badRow(line: Nat): Record #total =
+    Record.reject(line)
+
+private fun readRow(line: Nat, text: String): Record #total = when (textSplit(text, ',')) {
+    case List.cons(keyText, List.cons(numberText, List.cons(label, List.nil()))) =>
+        when ((textToNatOrNone(textTrim(keyText)), textToNatOrNone(textTrim(numberText)))) {
+            case Pair(Option.some(key), Option.some(amount)) => Record.accept(key, amount, textTrim(label))
+            case _ => badRow(line)
+        }
+    case _ => badRow(line)
+}
+
+private fun readRows(lines: List<String>, line: Nat): List<Record> #total = when (lines) {
+    case List.nil => []
+    case List.cons(head, tail) => if (head.isEmpty()) readRows(tail, Succ(line))
+        else List.cons<Record>(readRow(line, head), readRows(tail, Succ(line)))
+}
+
+private fun currentOrder(): KeyOrder.{0}<Nat> #total = NatKeyOrder
+
+private fun count(found: Option<Nat>): Nat #total = when (found) {
+    case Option.none => Zero
+    case Option.some(value) => value
+}
+
+private fun indexedRows(context order: KeyOrder.{0}<Nat>, rows: List<Record>, totals: OrderedMap<Nat, Nat, order>):
+    OrderedMap<Nat, Nat, order> #total = when (rows) {
+    case List.nil => totals
+    case List.cons(Record.reject(_), rest) => indexedRows(order, rest, totals)
+    case List.cons(Record.accept(key, amount, _), rest) =>
+        indexedRows(order, rest, orderedInsert(totals, key, plus(count(orderedLookup(totals, key)), amount)))
+}
+
+private fun linearRows(rows: List<Record>, totals: Map<Nat, Nat>): Map<Nat, Nat> #total = when (rows) {
+    case List.nil => totals
+    case List.cons(Record.reject(_), rest) => linearRows(rest, totals)
+    case List.cons(Record.accept(key, amount, _), rest) =>
+        linearRows(rest, mapInsert(natDecidableEq, totals, key, plus(count(mapLookup(natDecidableEq, totals, key)), amount)))
+}
+
+private fun rowLabels(rows: List<Record>): List<String> #total = when (rows) {
+    case List.nil => []
+    case List.cons(Record.accept(_, _, label), rest) => List.cons<String>(label, rowLabels(rest))
+    case List.cons(Record.reject(_), rest) => rowLabels(rest)
+}
+
+private fun rowErrors(rows: List<Record>): List<Nat> #total = when (rows) {
+    case List.nil => []
+    case List.cons(Record.reject(error), rest) => List.cons<Nat>(error, rowErrors(rest))
+    case List.cons(Record.accept(_, _, _), rest) => rowErrors(rest)
+}
+
+public fun summarize(input: String): AggregateReport #total {
+    val rows = readRows(textSplit(input, '\n'), 1)
+    val order = currentOrder()
+    return withContext(order) {
+        val totals = indexedRows(rows, orderedEmpty<Nat, Nat>())
+        AggregateReport(orderedEntries(totals), rowLabels(rows), rowErrors(rows))
+    }
+}
+
+public fun indexedSnapshot(input: String, keys: List<Nat>): List<Option<Nat>> #total = withContext(currentOrder()) {
+    val rows = readRows(textSplit(input, '\n'), 1)
+    val totals = indexedRows(rows, orderedEmpty<Nat, Nat>())
+    List.map(keys, { key: Nat -> orderedLookup(totals, key) })
+}
+
+public fun linearSnapshot(input: String, keys: List<Nat>): List<Option<Nat>> #total {
+    val totals = linearRows(readRows(textSplit(input, '\n'), 1), mapEmpty<Nat, Nat>())
+    return List.map(keys, { key: Nat -> mapLookup(natDecidableEq, totals, key) })
+}
+
+public fun oldSnapshot(): MapUpdates #total = withContext(currentOrder()) {
+    val one: Nat = 1
+    val two: Nat = 2
+    val empty = orderedEmpty<Nat, Nat>()
+    val first = orderedInsert(orderedInsert(empty, one, 4), two, 9)
+    val updated = orderedInsert(first, one, 7)
+    val originalValue: Option<Nat> = orderedLookup(first, one)
+    val changedValue: Option<Nat> = orderedLookup(updated, one)
+    val retainedValue: Option<Nat> = orderedLookup(updated, two)
+    MapUpdates(originalValue, changedValue, retainedValue)
+}

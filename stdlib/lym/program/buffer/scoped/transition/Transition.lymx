@@ -1,0 +1,249 @@
+package lym.program.buffer.scoped.transition
+
+import lym.collections.*
+import lym.collections.listSize
+import lym.collections.update.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.*
+import lym.math.nat.plus
+import lym.math.nat.plusSuccLeft
+import lym.math.nat.plusSuccRight
+import lym.math.nat.plusZeroRight
+import lym.math.nat.compare.natDecidableEq
+import lym.program.buffer.range.single.bufferSingleCellFrame
+import lym.program.buffer.scoped.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public type ScopedCellAt(A: Type, scope: Nat, heap: ScopedHeap<A, scope>, slot: Nat, cell: Nat, value: A) =
+    Exists<List<A>, { cells: List<A> ->
+        And<listAtValue(scopedHeapSnapshot(heap), slot, cells), listAtValue(cells, cell, value)> }>
+
+public theorem scopedCellFromSnapshot<A: Type, scope: Nat, heap: ScopedHeap<A, scope>, slot: Nat, length: Nat>(
+    access: ScopedBufferAccess<A, scope, heap, slot, length>, cell: Nat, value: A,
+    observed: listAtValue(bufferSnapshotCells(scopedSnapshot(heap, slot, access)), cell, value)):
+    ScopedCellAt<A, scope, heap, slot, cell, value> by proof {
+    @exact(Exists(bufferSnapshotCells(scopedSnapshot(heap, slot, access)), And(scopedSnapshotAt(access), observed)))
+}
+
+public theorem scopedCellInSnapshot<A: Type, scope: Nat, heap: ScopedHeap<A, scope>, slot: Nat, length: Nat>(
+    access: ScopedBufferAccess<A, scope, heap, slot, length>, cell: Nat, value: A,
+    fact: ScopedCellAt<A, scope, heap, slot, cell, value>):
+    listAtValue(bufferSnapshotCells(scopedSnapshot(heap, slot, access)), cell, value) by proof {
+    @destruct(fact, Exists(cells, evidence))
+    @destruct(evidence, And(objectAt, observed))
+    @have(same, cells == bufferSnapshotCells(scopedSnapshot(heap, slot, access))) {
+        @exact(listAtUnique(scopedHeapSnapshot(heap), slot, cells, bufferSnapshotCells(scopedSnapshot(heap, slot, access)),
+            objectAt, scopedSnapshotAt(access)))
+    }
+    @exact(subst({ contents: List<A> -> listAtValue(contents, cell, value) }, cells,
+        bufferSnapshotCells(scopedSnapshot(heap, slot, access)), same, observed))
+}
+
+public theorem scopedCellUnique<A: Type, scope: Nat, heap: ScopedHeap<A, scope>, slot: Nat, cell: Nat>(
+    left: A, right: A, first: ScopedCellAt<A, scope, heap, slot, cell, left>,
+    second: ScopedCellAt<A, scope, heap, slot, cell, right>): left == right by proof {
+    @destruct(first, Exists(leftCells, firstAt))
+    @destruct(firstAt, And(leftObject, leftCell))
+    @destruct(second, Exists(rightCells, secondAt))
+    @destruct(secondAt, And(rightObject, rightCell))
+    @have(same, leftCells == rightCells) {
+        @exact(listAtUnique(scopedHeapSnapshot(heap), slot, leftCells, rightCells, leftObject, rightObject))
+    }
+    @exact(listAtUnique(leftCells, cell, left, right, leftCell,
+        subst({ cells: List<A> -> listAtValue(cells, cell, right) }, rightCells, leftCells,
+            eqSym(leftCells, rightCells, same), rightCell)))
+}
+
+private theorem singleWriteKeepsCell<A: Type, scope: Nat, before: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>>(
+    slot: Nat, cell: Nat, written: A, watched: Nat, value: A,
+    frame: ScopedFrame<A, scope, before, after, slot, cell, Succ(Zero), written>,
+    distinct: Not<watched == cell>, prior: ScopedCellAt<A, scope, before, slot, watched, value>):
+    ScopedCellAt<A, scope, after, slot, watched, value> by proof {
+    @destruct(frame, Exists(original, transition))
+    @destruct(transition, Exists(updated, related))
+    @destruct(related, And(originalAt, changed))
+    @destruct(changed, And(heapChange, rangeChange))
+    @destruct(prior, Exists(cells, priorAt))
+    @destruct(priorAt, And(objectAt, observed))
+    @have(same, cells == original) {
+        @exact(listAtUnique(scopedHeapSnapshot(before), slot, cells, original, objectAt, originalAt))
+    }
+    @have(oldCell, listAtValue(original, watched, value)) {
+        @exact(subst({ contents: List<A> -> listAtValue(contents, watched, value) }, cells, original, same, observed))
+    }
+    @have(newCell, listAtValue(updated, watched, value)) {
+        @exact(sameExceptAtOther(original, updated, cell, written,
+            bufferSingleCellFrame(original, updated, cell, written, rangeChange), watched, value, distinct, oldCell))
+    }
+    @exact(Exists(updated, And(
+        sameExceptAtTarget(scopedHeapSnapshot(before), scopedHeapSnapshot(after), slot, updated, heapChange), newCell)))
+}
+
+private fun <A: Type> eventLeavesCell(event: BufferWindowEvent<A>, watched: Nat): Prop =
+    when (Pair.second(event)) {
+        case Pair(cell, Pair(false, _)) => True
+        case Pair(cell, Pair(true, _)) => Not<watched == cell>
+    }
+
+public fun <A: Type> windowLeavesCell(events: List<BufferWindowEvent<A>>, watched: Nat): Prop = when (events) {
+    case List.nil => True
+    case List.cons(event, tail) => And<eventLeavesCell(event, watched), windowLeavesCell(tail, watched)>
+}
+
+private fun <A: Type> eventLeavesCellDecision(event: BufferWindowEvent<A>, watched: Nat): Decidable<eventLeavesCell(event, watched)> =
+    when (Pair.second(event)) motive (detail) { Decidable<eventLeavesCell(Pair<Nat, Pair<Nat, Pair<Bool, A>>>(Pair.first(event), detail), watched)> } {
+        case Pair(cell, Pair(false, _)) => decidableTrue()
+        case Pair(cell, Pair(true, _)) => decidableNot(watched == cell, natDecidableEq(watched, cell))
+    }
+
+public fun <A: Type> windowLeavesCellDecision(events: List<BufferWindowEvent<A>>, watched: Nat):
+    Decidable<windowLeavesCell(events, watched)> = when (events) {
+        case List.nil => decidableTrue()
+        case List.cons(event, tail) => when (eventLeavesCellDecision(event, watched)) {
+            case Decidable.isFalse(changed) =>
+                Decidable.isFalse<And<eventLeavesCell(event, watched), windowLeavesCell(tail, watched)>>(
+                    { untouched: And<eventLeavesCell(event, watched), windowLeavesCell(tail, watched)> ->
+                        changed(andLeft(eventLeavesCell(event, watched), windowLeavesCell(tail, watched), untouched)) })
+            case Decidable.isTrue(kept) => decidableAnd(eventLeavesCell(event, watched), windowLeavesCell(tail, watched),
+                Decidable.isTrue<eventLeavesCell(event, watched)>(kept), windowLeavesCellDecision(tail, watched))
+        }
+    }
+
+public theorem scopedWindowKeepsCell<A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat,
+    before: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>, events: List<BufferWindowEvent<A>>,
+    commands: List<BufferWindowCommand<A>>, firstOrdinal: Nat, fault: Option<ScopedWindowFault<A>>>(
+    history: ScopedWindowHistory<A, scope, slot, start, count, before, after, events, commands, firstOrdinal, fault>):
+    (watched: Nat) -> (value: A) -> windowLeavesCell(events, watched) -> ScopedCellAt<A, scope, before, slot, watched, value> ->
+    ScopedCellAt<A, scope, after, slot, watched, value> by proof {
+    @induct(history) {
+        case ScopedWindowHistory.end(initial, first) => {
+            @intro(watched) @intro(value) @intro(untouched) @intro(prior) @exact(prior)
+        }
+        case ScopedWindowHistory.reject(initial, first, target, cell, action, tail, refused) => {
+            @intro(watched) @intro(value) @intro(untouched) @intro(prior) @exact(prior)
+        }
+        case ScopedWindowHistory.read(initial, finalHeap, length, target, cell, read, remaining, tail, first, fault, allowed, access, observed, rest) with ih => {
+            @intro(watched) @intro(value) @intro(untouched) @intro(prior)
+            @destruct(untouched, And(_, later))
+            @exact(ih(watched, value, later, prior))
+        }
+        case ScopedWindowHistory.write(initial, finalHeap, target, cell, written, next, remaining, tail, first, fault, allowed, frame, rest) with ih => {
+            @intro(watched) @intro(value) @intro(untouched) @intro(prior)
+            @destruct(untouched, And(distinct, later))
+            @exact(ih(watched, value, later, singleWriteKeepsCell(slot, cell, written, watched, value, frame, distinct, prior)))
+        }
+    }
+}
+
+private theorem singleWriteKeepsOtherObjectCell<A: Type, scope: Nat, before: ScopedHeap<A, scope>,
+    after: ScopedHeap<A, scope>>(
+    slot: Nat, cell: Nat, written: A, other: Nat, watched: Nat, value: A,
+    frame: ScopedFrame<A, scope, before, after, slot, cell, Succ(Zero), written>,
+    distinct: Not<other == slot>, prior: ScopedCellAt<A, scope, before, other, watched, value>):
+    ScopedCellAt<A, scope, after, other, watched, value> by proof {
+    @destruct(frame, Exists(_, transition))
+    @destruct(transition, Exists(updated, related))
+    @destruct(related, And(_, changed))
+    @destruct(changed, And(heapChange, _))
+    @destruct(prior, Exists(cells, priorAt))
+    @destruct(priorAt, And(objectAt, observed))
+    @exact(Exists(cells, And(sameExceptAtOther(scopedHeapSnapshot(before), scopedHeapSnapshot(after), slot,
+        updated, heapChange, other, cells, distinct, objectAt), observed)))
+}
+
+public theorem scopedWindowKeepsOtherObjectCell<A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat,
+    before: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>, events: List<BufferWindowEvent<A>>,
+    commands: List<BufferWindowCommand<A>>, firstOrdinal: Nat, fault: Option<ScopedWindowFault<A>>>(
+    history: ScopedWindowHistory<A, scope, slot, start, count, before, after, events, commands, firstOrdinal, fault>,
+    other: Nat, watched: Nat, value: A, distinct: Not<other == slot>):
+    ScopedCellAt<A, scope, before, other, watched, value> -> ScopedCellAt<A, scope, after, other, watched, value> by proof {
+    @induct(history) {
+        case ScopedWindowHistory.end(initial, first) => { @intro(prior) @exact(prior) }
+        case ScopedWindowHistory.reject(initial, first, target, cell, action, tail, refused) => { @intro(prior) @exact(prior) }
+        case ScopedWindowHistory.read(initial, finalHeap, length, target, cell, read, remaining, tail, first, fault,
+            allowed, access, observed, rest) with ih => @exact(ih)
+        case ScopedWindowHistory.write(initial, finalHeap, target, cell, written, next, remaining, tail, first, fault,
+            allowed, frame, rest) with ih => {
+            @intro(prior)
+            @exact(ih(singleWriteKeepsOtherObjectCell(slot, cell, written, other, watched, value, frame, distinct, prior)))
+        }
+    }
+}
+
+public fun <A: Type> scopedWindowFaultSpec(slot: Nat, start: Nat, count: Nat,
+    commands: List<BufferWindowCommand<A>>, firstOrdinal: Nat, events: List<BufferWindowEvent<A>>,
+    fault: Option<ScopedWindowFault<A>>): Prop = when (fault) {
+    case Option.none => True
+    case Option.some(failed) =>
+        And<Not<WindowCommandAllowed(slot, start, count, bufferWindowCommandTarget(Pair.second(failed)),
+            bufferWindowCommandCell(Pair.second(failed)))>,
+            And<plus(firstOrdinal, listSize(events)) == Pair.first(failed),
+                listAtValue(commands, listSize(events), Pair.second(failed))>>
+}
+
+private theorem prependWindowFaultSpec<A: Type>(slot: Nat, start: Nat, count: Nat,
+    command: BufferWindowCommand<A>, commands: List<BufferWindowCommand<A>>, firstOrdinal: Nat,
+    event: BufferWindowEvent<A>, events: List<BufferWindowEvent<A>>, fault: Option<ScopedWindowFault<A>>):
+    scopedWindowFaultSpec(slot, start, count, commands, Succ(firstOrdinal), events, fault) ->
+        scopedWindowFaultSpec(slot, start, count, List.cons<BufferWindowCommand<A>>(command, commands),
+            firstOrdinal, List.cons<BufferWindowEvent<A>>(event, events), fault) by proof {
+    when (fault) {
+        case Option.none => { @intro(prior) @exact(True.intro) }
+        case Option.some(failed) => {
+            @intro(prior)
+            @destruct(prior, And(refused, matched))
+            @destruct(matched, And(ordinal, found))
+            @have(equal, plus(firstOrdinal, Succ(listSize(events))) == plus(Succ(firstOrdinal), listSize(events))) {
+                @rewrite(plusSuccRight(firstOrdinal, listSize(events)))
+                @rewrite(plusSuccLeft(firstOrdinal, listSize(events)))
+                @exact(refl)
+            }
+            @exact(And(refused, And(eqTrans(plus(firstOrdinal, Succ(listSize(events))),
+                plus(Succ(firstOrdinal), listSize(events)), Pair.first(failed), equal, ordinal), found)))
+        }
+    }
+}
+
+public theorem scopedWindowFaultEvidence<A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat,
+    before: ScopedHeap<A, scope>, after: ScopedHeap<A, scope>, events: List<BufferWindowEvent<A>>,
+    commands: List<BufferWindowCommand<A>>, firstOrdinal: Nat, fault: Option<ScopedWindowFault<A>>>(
+    history: ScopedWindowHistory<A, scope, slot, start, count, before, after, events, commands, firstOrdinal, fault>):
+    scopedWindowFaultSpec(slot, start, count, commands, firstOrdinal, events, fault) by proof {
+    @induct(history) {
+        case ScopedWindowHistory.end(initial, first) => @exact(True.intro)
+        case ScopedWindowHistory.reject(initial, first, target, cell, action, tail, refused) => {
+            @exact(And(refused, And(plusZeroRight(first), eqRefl(bufferWindowCommand(target, cell, action)))))
+        }
+        case ScopedWindowHistory.read(initial, finalHeap, length, target, cell, read, remaining, tail, first, fault,
+            allowed, access, observed, rest) with ih =>
+            @exact(prependWindowFaultSpec(slot, start, count, bufferWindowCommand(target, cell, Option.none<A>), tail,
+                first, bufferWindowEvent(slot, cell, false, read), remaining, fault, ih))
+        case ScopedWindowHistory.write(initial, finalHeap, target, cell, written, next, remaining, tail, first, fault,
+            allowed, frame, rest) with ih =>
+            @exact(prependWindowFaultSpec(slot, start, count, bufferWindowCommand(target, cell, Option.some<A>(written)), tail,
+                first, bufferWindowEvent(slot, cell, true, written), remaining, fault, ih))
+    }
+}
+
+public fun <A: Type, scope: Nat, slot: Nat, start: Nat, count: Nat, before: ScopedHeap<A, scope>,
+    commands: List<BufferWindowCommand<A>>, firstOrdinal: Nat, R: Type>
+    resumeWindow(run: ScopedWindowRun<A, scope, slot, start, count, before, commands, firstOrdinal>,
+    completed: (after: ScopedHeap<A, scope>) -> (trace: List<BufferWindowEvent<A>>) ->
+        ScopedWindowHistory<A, scope, slot, start, count, before, after, trace, commands, firstOrdinal, Option.none<ScopedWindowFault<A>>> -> R,
+    rejected: (after: ScopedHeap<A, scope>) -> (trace: List<BufferWindowEvent<A>>) ->
+        (ordinal: Nat) -> (command: BufferWindowCommand<A>) ->
+        ScopedWindowHistory<A, scope, slot, start, count, before, after, trace, commands, firstOrdinal,
+            Option.some<ScopedWindowFault<A>>(scopedWindowFault(ordinal, command))> -> R): R =
+    when (run) {
+        case ScopedWindowRun(after, trace, fault, history) => {
+            val resume = when (fault) motive (exit) {
+                ScopedWindowHistory<A, scope, slot, start, count, before, after, trace, commands, firstOrdinal, exit> -> R
+            } {
+                case Option.none => { evidence -> completed(after, trace, evidence) }
+                case Option.some(Pair(ordinal, command)) => { evidence -> rejected(after, trace, ordinal, command, evidence) }
+            }
+            return resume(history)
+        }
+    }

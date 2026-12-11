@@ -1,0 +1,39 @@
+package lym.collections.set
+
+import lym.collections.*
+import lym.collections.map.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.beq.DecidableEq
+import lym.logic.decidable.*
+
+universe u
+
+public type Set(K: Type u) = Map<K, Unit>
+
+public fun <K: Type u> setEmpty(): Set<K> = mapEmpty<K, Unit>()
+
+public fun <K: Type u> setContains(equal: DecidableEq<K>, entries: Set<K>, key: K): Bool =
+    mapLookup(equal, entries, key).isSome()
+
+public fun <K: Type u> setInsert(equal: DecidableEq<K>, entries: Set<K>, key: K): Set<K> =
+    mapInsert(equal, entries, key, unit)
+
+public theorem setContainsEmpty<K: Type u>(equal: DecidableEq<K>, key: K):
+    setContains(equal, setEmpty<K>(), key) == false by proof {
+    @exact(congrArg(Option.isSome<Unit>, mapLookup(equal, mapEmpty<K, Unit>(), key),
+        Option.none<Unit>, mapLookupEmpty<K, Unit>(equal, key)))
+}
+
+public theorem setContainsInsertTarget<K: Type u>(equal: DecidableEq<K>, entries: Set<K>, key: K):
+    setContains(equal, setInsert(equal, entries, key), key) == true by proof {
+    @exact(congrArg(Option.isSome<Unit>, mapLookup(equal, mapInsert(equal, entries, key, unit), key),
+        Option.some<Unit>(unit), mapLookupInsertTarget(equal, entries, key, unit)))
+}
+
+public theorem setContainsInsertOther<K: Type u>(equal: DecidableEq<K>, entries: Set<K>, key: K,
+    query: K, different: Not<query == key>):
+    setContains(equal, setInsert(equal, entries, key), query) == setContains(equal, entries, query) by proof {
+    @exact(congrArg(Option.isSome<Unit>, mapLookup(equal, mapInsert(equal, entries, key, unit), query),
+        mapLookup(equal, entries, query), mapLookupInsertOther(equal, entries, key, unit, query, different)))
+}

@@ -1,0 +1,33 @@
+package lym.math.int.word.bits
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.bool.*
+import lym.math.int.word.circuit.*
+public import lym.math.int.word.bits.list.wordListConsKnown
+
+public fun wordListIncrement(bits: List<Bool>, carry: Bool): List<Bool> #transparent = when (bits) {
+    case List.nil => if (carry) List.cons<Bool>(true, List.nil<Bool>) else List.nil<Bool>
+    case List.cons(bit, rest) => wordListConsKnown(wordSumBit(bit, false, carry), wordListIncrement(rest, wordCarryBit(bit, false, carry)))
+}
+
+public fun wordListAdd(left: List<Bool>, right: List<Bool>, carry: Bool): List<Bool> #transparent = when (left) {
+    case List.nil => wordListIncrement(right, carry)
+    case List.cons(a, leftTail) => when (right) {
+        case List.nil => wordListConsKnown(wordSumBit(a, false, carry), wordListIncrement(leftTail, wordCarryBit(a, false, carry)))
+        case List.cons(b, rightTail) =>
+            wordListConsKnown(wordSumBit(a, b, carry), wordListAdd(leftTail, rightTail, wordCarryBit(a, b, carry)))
+    }
+}
+
+public fun wordListMultiplyBit(upper: List<Bool>, left: List<Bool>, bit: Bool): List<Bool> #transparent = when (upper) {
+    case List.nil => if (bit) left else List.nil<Bool>
+    case List.cons(head, rest) => {
+        val shifted = List.cons<Bool>(false, upper)
+        if (bit) wordListAdd(shifted, left, false) else shifted
+    }
+}
+public fun wordListMultiply(multiplier: List<Bool>, left: List<Bool>): List<Bool> #transparent = when (multiplier) {
+    case List.nil => List.nil<Bool>
+    case List.cons(bit, next) => wordListMultiplyBit(wordListMultiply(next, left), left, bit)
+}

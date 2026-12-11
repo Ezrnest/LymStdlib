@@ -1,0 +1,99 @@
+package lym.collections.daily.queries
+
+import lym.collections.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.collections.search.*
+import lym.collections.decidable.*
+
+universe u
+
+public theorem listAnyTrueIff<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    Iff<List.any(xs, predicate) == true, ListAny<A, xs, { item: A -> predicate(item) == true }>> by proof {
+    @induct(xs) {
+        case List.nil => {
+            @have(forward, false == true -> ListAny<A, List.nil<A>, { item: A -> predicate(item) == true }>) {
+                @intro(impossible) when (impossible) {}
+            }
+            @have(backward, ListAny<A, List.nil<A>, { item: A -> predicate(item) == true }> -> false == true) {
+                @intro(witness)
+                @have(impossible, False) { @exact(listAnyNilFalse({ item: A -> predicate(item) == true }, witness)) }
+                when (impossible) {}
+            }
+            @exact(And(forward, backward))
+        }
+        case List.cons(head, tail) with ih => {
+            @destruct(boolOrTrueIff(predicate(head), List.any(tail, predicate)), And(toBranches, fromBranches))
+            @destruct(ih, And(toTail, fromTail))
+            @have(forward, List.any(List.cons<A>(head, tail), predicate) == true -> ListAny<A, List.cons<A>(head, tail), { item: A -> predicate(item) == true }>) {
+                @rewrite(listAnyConsBool(head, tail, predicate))
+                @intro(accepted) when (toBranches(accepted)) {
+                    case Or.inl(hit) => @exact(listAnyConsHead({ item: A -> predicate(item) == true }, head, tail, hit))
+                    case Or.inr(hit) => @exact(listAnyConsTail({ item: A -> predicate(item) == true }, head, tail, toTail(hit)))
+                }
+            }
+            @have(backward, ListAny<A, List.cons<A>(head, tail), { item: A -> predicate(item) == true }> -> List.any(List.cons<A>(head, tail), predicate) == true) {
+                @rewrite(listAnyConsBool(head, tail, predicate))
+                @intro(Exists(item, And(member, property)))
+                when (member) {
+                    case Or.inl(same) => {
+                        @have(hit, predicate(head) == true) { @rewriteBack(same) @exact(property) }
+                        @exact(fromBranches(Or.inl<predicate(head) == true, List.any(tail, predicate) == true>(hit)))
+                    }
+                    case Or.inr(memberTail) => {
+                        @have(hit, List.any(tail, predicate) == true) { @exact(fromTail(Exists(item, And(memberTail, property)))) }
+                        @exact(fromBranches(Or.inr<predicate(head) == true, List.any(tail, predicate) == true>(hit)))
+                    }
+                }
+            }
+            @exact(And(forward, backward))
+        }
+    }
+}
+
+public theorem listAllTrueIff<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    Iff<List.all(xs, predicate) == true, ListAll<A, xs, { item: A -> predicate(item) == true }>> by proof {
+    @induct(xs) {
+        case List.nil => {
+            @exact(And(
+                { accepted: true == true -> listAllNil({ item: A -> predicate(item) == true }) },
+                { all: ListAll<A, List.nil<A>, { item: A -> predicate(item) == true }> -> eqRefl(true) }))
+        }
+        case List.cons(head, tail) with ih => {
+            @destruct(boolAndTrueIff(predicate(head), List.all(tail, predicate)), And(toBranches, fromBranches))
+            @destruct(ih, And(toTail, fromTail))
+            @have(forward, List.all(List.cons<A>(head, tail), predicate) == true -> ListAll<A, List.cons<A>(head, tail), { item: A -> predicate(item) == true }>) {
+                @rewrite(listAllConsBool(head, tail, predicate))
+                @intro(accepted) @destruct(toBranches(accepted), And(hit, acceptedTail))
+                @exact(listAllCons({ item: A -> predicate(item) == true }, head, tail, hit, toTail(acceptedTail)))
+            }
+            @have(backward, ListAll<A, List.cons<A>(head, tail), { item: A -> predicate(item) == true }> -> List.all(List.cons<A>(head, tail), predicate) == true) {
+                @rewrite(listAllConsBool(head, tail, predicate))
+                @intro(all)
+                @exact(fromBranches(And(
+                    listAllHead({ item: A -> predicate(item) == true }, head, tail, all),
+                    fromTail(listAllTail({ item: A -> predicate(item) == true }, head, tail, all)))))
+            }
+            @exact(And(forward, backward))
+        }
+    }
+}
+
+public theorem listContainsTrueIff<A: Type u>(xs: List<A>, value: A, equal: A -> A -> Bool,
+    lawful: (left: A) -> (right: A) -> Iff<equal(left, right) == true, left == right>):
+    Iff<List.contains(xs, value, equal) == true, listMember(xs, value)> by proof {
+    @destruct(listAnyTrueIff(xs, { item: A -> equal(item, value) }), And(toWitness, fromWitness))
+    @have(forward, List.contains(xs, value, equal) == true -> listMember(xs, value)) {
+        @intro(accepted) @destruct(toWitness(accepted), Exists(item, And(member, sameFlag)))
+        @destruct(lawful(item, value), And(toEquality, fromEquality))
+        @have(same, item == value) { @exact(toEquality(sameFlag)) }
+        @rewriteBack(same) @exact(member)
+    }
+    @have(backward, listMember(xs, value) -> List.contains(xs, value, equal) == true) {
+        @intro(member) @destruct(lawful(value, value), And(toEquality, fromEquality))
+        @exact(fromWitness(Exists(value, And(member, fromEquality(eqRefl(value))))))
+    }
+    @exact(And(forward, backward))
+}

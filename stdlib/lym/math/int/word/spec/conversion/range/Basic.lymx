@@ -1,0 +1,106 @@
+package lym.math.int.word.spec.conversion.range
+
+import lym.collections.vector.*
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.conversion.*
+import lym.math.int.word.spec.conversion.failure.*
+import lym.math.int.word.spec.range.*
+import lym.math.int.word.spec.result.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordWeightNonzero(width: Nat): natLe(Succ(Zero), wordWeight(width)) by proof {
+    @have(bound, natLe(Succ(wordUnsigned(width, vecReplicate(width, false))), wordWeight(width))) {
+        @exact(wordUnsignedBelowWeight(width, vecReplicate(width, false)))
+    }
+    @exact(subst({ value: Nat -> natLe(Succ(value), wordWeight(width)) },
+        wordUnsigned(width, vecReplicate(width, false)), Zero, wordUnsignedZeros(width), bound))
+}
+
+private theorem wordIntegerRangeCannotOverflow(width: Nat, error: WordRangeFailure, value: Int):
+    wordIntegerInRange(width, value) -> wordNarrowErrorBound(width, error, value) -> False by proof {
+    when (error) {
+        case WordRangeFailure.above => when (value) {
+            case Int.NonNeg(magnitude) => {
+                @intro(inRange) @intro(outside)
+                @exact(natLeSuccIrreflexive(magnitude,
+                    natLeTransitive(Succ(magnitude), wordWeight(width), magnitude, inRange, outside)))
+            }
+            case Int.NegSucc(previous) => {
+                @intro(inRange) @intro(outside)
+                @exact(natLeTransitive(Succ(Zero), wordWeight(width), Zero, wordWeightNonzero(width), outside))
+            }
+        }
+        case WordRangeFailure.below => when (value) {
+            case Int.NonNeg(magnitude) => { @intro(inRange) @intro(outside) @exact(outside) }
+            case Int.NegSucc(previous) => {
+                @intro(inRange) @intro(outside)
+                @exact(natLeSuccIrreflexive(wordWeight(width),
+                    natLeTransitive(Succ(wordWeight(width)), Succ(previous), wordWeight(width), outside, inRange)))
+            }
+        }
+    }
+}
+
+public theorem wordResultFitsExactlyInRange<width: Nat>(result: Result<SignedWord<width>, WordRangeFailure>, expected: Int,
+    inRangeOnSuccess: (kept: SignedWord<width>) -> result == Result.ok<SignedWord<width>, WordRangeFailure>(kept) -> wordIntegerInRange(width, expected),
+    outsideOnFailure: (error: WordRangeFailure) -> result == Result.err<SignedWord<width>, WordRangeFailure>(error) -> wordNarrowErrorBound(width, error, expected)):
+    Iff<result.isOk() == true, wordIntegerInRange(width, expected)> by proof {
+    @have(classify, (outcome: Result<SignedWord<width>, WordRangeFailure>) -> result == outcome ->
+        Iff<outcome.isOk() == true, wordIntegerInRange(width, expected)>) {
+        @intro(outcome)
+        when (outcome) {
+            case Result.ok(kept) => {
+                @intro(observed)
+                @exact(And({ checked: true == true -> inRangeOnSuccess(kept, observed) },
+                    { inRange: wordIntegerInRange(width, expected) -> eqRefl(true) }))
+            }
+            case Result.err(error) => {
+                @intro(observed)
+                @have(outside, wordNarrowErrorBound(width, error, expected)) {
+                    @exact(outsideOnFailure(error, observed))
+                }
+                @have(forward, false == true -> wordIntegerInRange(width, expected)) {
+                    @intro(impossible) when (impossible) {}
+                }
+                @have(backward, wordIntegerInRange(width, expected) -> false == true) {
+                    @intro(inRange)
+                    @have(impossible, False) { @exact(wordIntegerRangeCannotOverflow(width, error, expected, inRange, outside)) }
+                    when (impossible) {}
+                }
+                @exact(And(forward, backward))
+            }
+        }
+    }
+    @exact(classify(result, eqRefl(result)))
+}
+
+public theorem wordNarrowFitsExactlyInRange(width: Nat, extra: Nat, source: SignedWord<plus(width, extra)>):
+    Iff<wordNarrowTo(width, extra, source).isOk() == true, wordIntegerInRange(width, wordInteger(source))> by proof {
+    @exact(wordResultFitsExactlyInRange(wordNarrowTo(width, extra, source), wordInteger(source),
+        wordIntegerNarrowInRange(width, extra, source),
+        wordNarrowErrorBoundSound<width, extra>(source)))
+}
+
+public theorem wordNarrowResultFitsExactlyInRange<width: Nat, extra: Nat>(
+    source: Result<SignedWord<plus(width, extra)>, WordRangeFailure>, expected: Int):
+    wordResultExact(source, expected) ->
+    Iff<wordNarrowResult<width, extra>(source).isOk() == true, wordIntegerInRange(width, expected)> by proof {
+    when (source) {
+        case Result.err(error) => { @intro(impossible) when (impossible) {} }
+        case Result.ok(value) => {
+            @intro(exact)
+            @exact(subst({ target: Int -> Iff<wordNarrowTo(width, extra, value).isOk() == true, wordIntegerInRange(width, target)> },
+                wordInteger(value), expected, exact, wordNarrowFitsExactlyInRange(width, extra, value)))
+        }
+    }
+}

@@ -1,0 +1,54 @@
+package lym.program.buffer.range.single
+
+import lym.collections.*
+import lym.collections.update.*
+import lym.core.*
+import lym.logic.*
+import lym.program.buffer.range.bufferRangeFilled
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+universe u
+
+private theorem emptyRangePreserves<A: Type u>(before: List<A>, after: List<A>, value: A):
+    bufferRangeFilled(before, after, Zero, Zero, value) -> after == before by proof {
+    when (before) {
+        case List.nil => { @intro(same) @exact(same) }
+        case List.cons(_, _) => { @intro(same) @exact(same) }
+    }
+}
+
+public theorem bufferSingleCellFrame<A: Type u>(before: List<A>):
+    (after: List<A>) -> (cell: Nat) -> (value: A) ->
+    bufferRangeFilled(before, after, cell, Succ(Zero), value) -> sameExceptAt(before, after, cell, value) by proof {
+    @induct(before) {
+        case List.nil => {
+            @intro(after) @intro(cell) when (cell) {
+                case Zero => { @intro(value) @intro(impossible) @exact(impossible) }
+                case Succ(_) => { @intro(value) @intro(impossible) @exact(impossible) }
+            }
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(after) when (after) {
+                case List.nil => {
+                    @intro(cell) when (cell) {
+                        case Zero => { @intro(value) @intro(impossible) @exact(impossible) }
+                        case Succ(_) => { @intro(value) @intro(impossible) @exact(impossible) }
+                    }
+                }
+                case List.cons(next, rest) => {
+                    @intro(cell) when (cell) {
+                        case Zero => {
+                            @intro(value) @intro(range) @destruct(range, And(written, untouched))
+                            @exact(And(written, emptyRangePreserves(tail, rest, value, untouched)))
+                        }
+                        case Succ(previous) => {
+                            @intro(value) @intro(range) @destruct(range, And(kept, related))
+                            @exact(And(kept, ih(rest, previous, value, related)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

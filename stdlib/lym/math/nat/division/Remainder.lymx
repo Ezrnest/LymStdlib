@@ -1,0 +1,63 @@
+package lym.math.nat.division
+
+import lym.math.nat.divisibility.*
+import lym.math.nat.gcd.*
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem productBelowSelfIsZero(divisor: Nat, value: Nat, below: Lt<value, divisor>, factor: Nat):
+    value == times(divisor, factor) -> value == Zero by proof {
+    when (factor) {
+        case Zero => { @intro(product) @rewrite(product) @exact(timesZeroRight(divisor)) }
+        case Succ(previous) => {
+            @intro(product)
+            @have(atLeastDivisor, natLe(divisor, value)) {
+                @rewrite(product)
+                @rewrite(timesSuccRight(divisor, previous))
+                @exact(natLePlusPrefix(divisor, times(divisor, previous)))
+            }
+            @have(impossible, False) {
+                @exact(natLeSuccIrreflexive(value)(natLeTransitive(Succ(value), divisor, value,
+                    below, atLeastDivisor)))
+            }
+            when (impossible) {}
+        }
+    }
+}
+
+public theorem dividesBelowSelfIsZero(divisor: Nat, value: Nat, below: Lt<value, divisor>,
+    divides: Divides<divisor, value>): value == Zero by proof {
+    @destruct(divides, Divides(factor, product))
+    @exact(productBelowSelfIsZero(divisor, value, below, factor, product))
+}
+
+public theorem euclidRemainderZeroIffDivides(dividend: Nat, divisor: Nat, quotient: Nat, remainder: Nat,
+    equation: dividend == plus(times(divisor, quotient), remainder), below: Lt<remainder, divisor>):
+    Iff<remainder == Zero, Divides<divisor, dividend>> by proof {
+    @destruct(euclidCommonDivisors(dividend, divisor, quotient, remainder, equation)(divisor), And(toRemainder, toDividend))
+    @have(forward, remainder == Zero -> Divides<divisor, dividend>) {
+        @intro(isZero)
+        @have(dividesRemainder, Divides<divisor, remainder>) {
+            @rewrite(isZero) @exact(dividesZero(divisor))
+        }
+        @destruct(toDividend(And(dividesRefl(divisor), dividesRemainder)), And(dividesDividend, dividesDivisor))
+        @exact(dividesDividend)
+    }
+    @have(backward, Divides<divisor, dividend> -> remainder == Zero) {
+        @intro(dividesDividend)
+        @destruct(toRemainder(And(dividesDividend, dividesRefl(divisor))), And(dividesDivisor, dividesRemainder))
+        @exact(dividesBelowSelfIsZero(divisor, remainder, below, dividesRemainder))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem natDivRemZeroIffDivides<dividend: Nat, divisor: Nat>(parts: NatDivRem<dividend, divisor>):
+    Iff<natDivRemRemainder(parts) == Zero, Divides<divisor, dividend>> by proof {
+    @exact(euclidRemainderZeroIffDivides(dividend, divisor, natDivRemQuotient(parts), natDivRemRemainder(parts),
+        natDivRemDecomposition(parts), natDivRemSmaller(parts)))
+}

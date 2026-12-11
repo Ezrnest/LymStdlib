@@ -1,0 +1,37 @@
+package lym.logic.wellfounded.product
+
+import lym.core.*
+
+import lym.core.transport
+import lym.core.pair.*
+import lym.logic.And
+import lym.logic.andLeft
+import lym.logic.andRight
+import lym.logic.wellfounded.*
+
+universe u, v
+
+public type ProductDecrease(A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop,
+    smaller: Pair<A, B>, larger: Pair<A, B>) = And<
+        r(Pair.first(smaller), Pair.first(larger)),
+        s(Pair.second(smaller), Pair.second(larger))>
+
+private type ProductTree(A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, pair: Pair<A, B>) =
+    AccessibilityTree.{max(u, v)}<Pair<A, B>, ProductDecrease(A, B, r, s), pair>
+
+private type ProductMotive(A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, left: A) =
+    (right: B) -> AccessibilityTree<B, s, right> -> ProductTree<A, B, r, s, Pair<A, B>(left, right)>
+
+public fun <A: Type u, B: Type v, r: A -> A -> Prop, s: B -> B -> Prop, x: A, y: B> productAccessibility(
+    left: AccessibilityTree<A, r, x>, right: AccessibilityTree<B, s, y>
+): AccessibilityTree.{max(u, v)}<Pair<A, B>, ProductDecrease(A, B, r, s), Pair<A, B>(x, y)> =
+    wellFoundedRec.{u, imax(v + 1, imax(v + 1, max(u, v) + 1))}<A, r, ProductMotive(A, B, r, s)>(x, left, { at, recurse -> { other, otherTree ->
+        AccessibilityTree.step.{max(u, v)}<Pair<A, B>, ProductDecrease(A, B, r, s), Pair<A, B>(at, other)>({ smaller, edge ->
+            val first = Pair.first(smaller)
+            val second = Pair.second(smaller)
+            val firstEdge = andLeft(r(first, at), s(second, other), edge)
+            val secondEdge = andRight(r(first, at), s(second, other), edge)
+            val tree = recurse(first, firstEdge)(second, accessibilityBelow(otherTree, second, secondEdge))
+            transport(ProductTree(A, B, r, s), Pair<A, B>(first, second), smaller, pairEta(smaller), tree)
+        })
+    } })(y, right)

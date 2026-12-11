@@ -1,0 +1,307 @@
+package lym.math.int.word
+
+import lym.collections.vector.*
+
+import lym.math.int.word.circuit.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+// The vector is little endian. The final Bool is the sign bit, so every
+// pattern represents exactly one value of signed width lowWidth + 1.
+public inductive class SignedWord<lowWidth: Nat>(bits: Vec<Bool, lowWidth>, negative: Bool): Type
+
+public inductive class WordRangeFailure: Type {
+    case above: WordRangeFailure
+    case below: WordRangeFailure
+}
+
+public inductive class WordCarry<width: Nat>(bits: Vec<Bool, width>, carry: Bool): Type
+
+public fun <width: Nat> wordCarryPush(value: WordCarry<width>, head: Bool): WordCarry<Succ(width)> #transparent = when (value) {
+    case WordCarry(bits, carry) => WordCarry<Succ(width)>(Vec.cons<Bool, width>(head, bits), carry)
+}
+
+public fun wordOperandBit(bit: Bool, inverted: Bool): Bool #transparent = if (inverted) { boolNot(bit) } else { bit }
+
+// During subtraction a carry of true means there is no outstanding borrow.
+public theorem wordFullSubtractor(left: Bool, right: Bool, borrow: Bool):
+    plus(wordBitValue(left), plus(wordBitValue(boolNot(wordCarryBit(left, boolNot(right), boolNot(borrow)))),
+        wordBitValue(boolNot(wordCarryBit(left, boolNot(right), boolNot(borrow)))))) ==
+    plus(plus(wordBitValue(right), wordBitValue(borrow)), wordBitValue(wordSumBit(left, boolNot(right), boolNot(borrow)))) by proof {
+    when (left) {
+        case true => when (right) {
+            case true => when (borrow) { case true => @exact(refl) case false => @exact(refl) }
+            case false => when (borrow) { case true => @exact(refl) case false => @exact(refl) }
+        }
+        case false => when (right) {
+            case true => when (borrow) { case true => @exact(refl) case false => @exact(refl) }
+            case false => when (borrow) { case true => @exact(refl) case false => @exact(refl) }
+        }
+    }
+}
+
+public fun wordRippleCarry(width: Nat, left: Vec<Bool, width>, right: Vec<Bool, width>,
+    invertRight: Bool, carry: Bool): WordCarry<width> #transparent =
+    when (width) {
+        case Zero => WordCarry<Zero>(Vec.nil<Bool>, carry)
+        case Succ(remaining) => {
+            val a = vecHead(left)
+            val b = wordOperandBit(vecHead(right), invertRight)
+            val tail = wordRippleCarry(remaining, vecTail(left), vecTail(right), invertRight, wordCarryBit(a, b, carry))
+            wordCarryPush(tail, wordSumBit(a, b, carry))
+        }
+    }
+
+public fun wordAddWithCarry(width: Nat, left: Vec<Bool, width>, right: Vec<Bool, width>, carry: Bool): WordCarry<width> #transparent =
+    wordRippleCarry(width, left, right, false, carry)
+
+public fun wordAppendBit(width: Nat, bits: Vec<Bool, width>, bit: Bool): Vec<Bool, Succ(width)> #transparent = when (width) {
+    case Zero => Vec.cons<Bool, Zero>(bit, Vec.nil<Bool>)
+    case Succ(remaining) => Vec.cons<Bool, Succ(remaining)>(vecHead(bits), wordAppendBit(remaining, vecTail(bits), bit))
+}
+
+public fun <width: Nat> wordFinishWide(low: WordCarry<width>, negativeA: Bool, negativeB: Bool): SignedWord<Succ(width)> #transparent =
+    when (low) {
+        case WordCarry(bits, carry) => {
+            val signBit = wordSumBit(negativeA, negativeB, carry)
+            val signCarry = wordCarryBit(negativeA, negativeB, carry)
+            SignedWord<Succ(width)>(wordAppendBit(width, bits, signBit), wordSumBit(negativeA, negativeB, signCarry))
+        }
+    }
+
+// Add the low bits, then the sign bit, then one more copy of each input
+// sign. The result is a one-bit-wider two's-complement word.
+public fun <width: Nat> wordAddWide(left: SignedWord<width>, right: SignedWord<width>): SignedWord<Succ(width)> #transparent = when (left) {
+    case SignedWord(a, negativeA) => when (right) {
+        case SignedWord(b, negativeB) => wordFinishWide(wordAddWithCarry(width, a, b, false), negativeA, negativeB)
+    }
+}
+
+// Compute the widened difference by adding the complemented right operand
+// with carry one. Its sign is also complemented before both sign columns.
+public fun <width: Nat> wordSubWide(left: SignedWord<width>, right: SignedWord<width>): SignedWord<Succ(width)> #transparent = when (left) {
+    case SignedWord(a, negativeA) => when (right) {
+        case SignedWord(b, negativeB) => wordFinishWide(wordRippleCarry(width, a, b, true, true), negativeA, boolNot(negativeB))
+    }
+}
+
+public fun <width: Nat> wordIsNegative(value: SignedWord<width>): Bool #transparent = when (value) {
+    case SignedWord(bits, negative) => negative
+}
+
+public fun wordUnsignedLess(width: Nat, left: Vec<Bool, width>, right: Vec<Bool, width>, lowerLess: Bool): Bool #transparent =
+    when (width) {
+        case Zero => lowerLess
+        case Succ(remaining) => {
+            val a = vecHead(left)
+            val b = vecHead(right)
+            val next = if (boolXor(a, b)) b else lowerLess
+            wordUnsignedLess(remaining, vecTail(left), vecTail(right), next)
+        }
+    }
+
+public fun <width: Nat> wordLess(left: SignedWord<width>, right: SignedWord<width>): Bool #transparent = when (left) {
+    case SignedWord(a, negativeA) => when (right) {
+        case SignedWord(b, negativeB) => if (boolXor(negativeA, negativeB)) negativeA else wordUnsignedLess(width, a, b, false)
+    }
+}
+
+public fun wordDropHighest(width: Nat, bits: Vec<Bool, Succ(width)>): Vec<Bool, width> #transparent = when (width) {
+    case Zero => Vec.nil<Bool>
+    case Succ(remaining) => Vec.cons<Bool, remaining>(vecHead(bits), wordDropHighest(remaining, vecTail(bits)))
+}
+
+public fun <width: Nat> wordSignExtend(value: SignedWord<width>): SignedWord<Succ(width)> #transparent = when (value) {
+    case SignedWord(bits, negative) => SignedWord<Succ(width)>(wordAppendBit(width, bits, negative), negative)
+}
+
+private fun <width: Nat> wordAcceptSign(bits: Vec<Bool, width>, sign: Bool, extendedSign: Bool):
+    Result<SignedWord<width>, WordRangeFailure> #transparent =
+    if (boolXor(sign, extendedSign)) {
+        if (extendedSign) {
+            Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.below)
+        } else { Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.above) }
+    } else {
+        Result.ok<SignedWord<width>, WordRangeFailure>(SignedWord<width>(bits, sign))
+    }
+
+// An exact one-bit narrowing must preserve both the low bits and the sign.
+public fun <width: Nat> wordNarrowOne(value: SignedWord<Succ(width)>): Result<SignedWord<width>, WordRangeFailure> #transparent =
+    when (value) {
+        case SignedWord(bits, negative) => {
+            val sign = vecLast(bits)
+            wordAcceptSign(wordDropHighest(width, bits), sign, negative)
+        }
+    }
+
+private fun <A: Type> wordErrorOr(result: Result<A, WordRangeFailure>, fallback: WordRangeFailure): WordRangeFailure = when (result) {
+    case Result.ok(value) => fallback
+    case Result.err(error) => error
+}
+
+private theorem wordAcceptSignConsError<width: Nat>(head: Bool, bits: Vec<Bool, width>, sign: Bool, extendedSign: Bool,
+    error: WordRangeFailure):
+    wordAcceptSign(Vec.cons<Bool, width>(head, bits), sign, extendedSign) == Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error) ->
+    wordAcceptSign(bits, sign, extendedSign) == Result.err<SignedWord<width>, WordRangeFailure>(error) by proof {
+    when (sign) {
+        case false => when (extendedSign) {
+            case false => { @intro(impossible) when (impossible) {} }
+            case true => {
+                @intro(rejected)
+                @have(same, WordRangeFailure.below == error) {
+                    @exact(congrArg({ result: Result<SignedWord<Succ(width)>, WordRangeFailure> -> wordErrorOr(result, error) },
+                        Result.err<SignedWord<Succ(width)>, WordRangeFailure>(WordRangeFailure.below),
+                        Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error), rejected))
+                }
+                @rewriteBack(same) @exact(refl)
+            }
+        }
+        case true => when (extendedSign) {
+            case false => {
+                @intro(rejected)
+                @have(same, WordRangeFailure.above == error) {
+                    @exact(congrArg({ result: Result<SignedWord<Succ(width)>, WordRangeFailure> -> wordErrorOr(result, error) },
+                        Result.err<SignedWord<Succ(width)>, WordRangeFailure>(WordRangeFailure.above),
+                        Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error), rejected))
+                }
+                @rewriteBack(same) @exact(refl)
+            }
+            case true => { @intro(impossible) when (impossible) {} }
+        }
+    }
+}
+
+public theorem wordNarrowOneConsError<width: Nat>(head: Bool, tail: Vec<Bool, Succ(width)>, sign: Bool,
+    error: WordRangeFailure):
+    wordNarrowOne(SignedWord<Succ(Succ(width))>(Vec.cons<Bool, Succ(width)>(head, tail), sign)) ==
+        Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error) ->
+    wordNarrowOne(SignedWord<Succ(width)>(tail, sign)) == Result.err<SignedWord<width>, WordRangeFailure>(error) by proof {
+    @have(expand, wordNarrowOne(SignedWord<Succ(Succ(width))>(Vec.cons<Bool, Succ(width)>(head, tail), sign)) ==
+        wordAcceptSign(Vec.cons<Bool, width>(head, wordDropHighest(width, tail)), vecLast(tail), sign)) {
+        @rewrite(vecLastCons(head, tail))
+        @exact(refl)
+    }
+    @rewrite(expand)
+    @exact(wordAcceptSignConsError(head, wordDropHighest(width, tail), vecLast(tail), sign, error))
+}
+
+private fun <width: Nat> wordFinishChecked(low: WordCarry<width>, negativeA: Bool, negativeB: Bool):
+    Result<SignedWord<width>, WordRangeFailure> #transparent = when (low) {
+        case WordCarry(bits, carry) => {
+            val sign = wordSumBit(negativeA, negativeB, carry)
+            val signCarry = wordCarryBit(negativeA, negativeB, carry)
+            val extendedSign = wordSumBit(negativeA, negativeB, signCarry)
+            wordAcceptSign(bits, sign, extendedSign)
+        }
+    }
+
+public fun <width: Nat> wordAddChecked(left: SignedWord<width>, right: SignedWord<width>): Result<SignedWord<width>, WordRangeFailure> #transparent =
+    when (left) {
+        case SignedWord(a, negativeA) => when (right) {
+            case SignedWord(b, negativeB) => wordFinishChecked(wordAddWithCarry(width, a, b, false), negativeA, negativeB)
+        }
+    }
+
+public fun <width: Nat> wordSubChecked(left: SignedWord<width>, right: SignedWord<width>): Result<SignedWord<width>, WordRangeFailure> #transparent =
+    when (left) {
+        case SignedWord(a, negativeA) => when (right) {
+            case SignedWord(b, negativeB) => wordFinishChecked(wordRippleCarry(width, a, b, true, true), negativeA, boolNot(negativeB))
+        }
+    }
+
+public theorem wordDropHighestAppend(width: Nat):
+    (bits: Vec<Bool, width>) -> (bit: Bool) -> wordDropHighest(width, wordAppendBit(width, bits, bit)) == bits by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits) @intro(bit) when (bits) { case Vec.nil => @exact(refl) }
+        }
+        case Succ(remaining) with ih => {
+            @intro(bits) @intro(bit) when (bits) {
+                case Vec.cons(k, head, tail) => { @rewrite(ih(tail, bit)) @exact(refl) }
+            }
+        }
+    }
+}
+
+public theorem wordLastAppend(width: Nat):
+    (bits: Vec<Bool, width>) -> (bit: Bool) -> vecLast(wordAppendBit(width, bits, bit)) == bit by proof {
+    @induct(width) {
+        case Zero => { @intro(bits) @intro(bit) @exact(refl) }
+        case Succ(remaining) with ih => {
+            @intro(bits) @intro(bit)
+            @rewrite(vecLastCons(vecHead(bits), wordAppendBit(remaining, vecTail(bits), bit)))
+            @exact(ih(vecTail(bits), bit))
+        }
+    }
+}
+
+public theorem wordNarrowSignExtend<width: Nat>(value: SignedWord<width>):
+    wordNarrowOne<width>(wordSignExtend(value)) == Result.ok<SignedWord<width>, WordRangeFailure>(value) by proof {
+    when (value) {
+        case SignedWord(bits, negative) => {
+            @rewrite(wordLastAppend(width, bits, negative))
+            @rewrite(wordDropHighestAppend(width, bits, negative))
+            when (negative) { case true => @exact(refl) case false => @exact(refl) }
+        }
+    }
+}
+
+private theorem wordNarrowAppend<width: Nat>(bits: Vec<Bool, width>, sign: Bool, extendedSign: Bool):
+    wordNarrowOne<width>(SignedWord<Succ(width)>(wordAppendBit(width, bits, sign), extendedSign)) ==
+    wordAcceptSign(bits, sign, extendedSign) by proof {
+    @rewrite(wordLastAppend(width, bits, sign))
+    @rewrite(wordDropHighestAppend(width, bits, sign))
+    @exact(refl)
+}
+
+private theorem wordFinishCheckedSpec<width: Nat>(result: WordCarry<width>, negativeA: Bool, negativeB: Bool):
+    wordNarrowOne<width>(wordFinishWide(result, negativeA, negativeB)) == wordFinishChecked(result, negativeA, negativeB) by proof {
+    when (result) {
+        case WordCarry(bits, carry) =>
+            @exact(wordNarrowAppend(bits, wordSumBit(negativeA, negativeB, carry),
+                wordSumBit(negativeA, negativeB, wordCarryBit(negativeA, negativeB, carry))))
+    }
+}
+
+public theorem wordAddCheckedSpec<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordNarrowOne<width>(wordAddWide(left, right)) == wordAddChecked(left, right) by proof {
+    when (left) {
+        case SignedWord(a, negativeA) => {
+            when (right) {
+                case SignedWord(b, negativeB) => {
+                    @exact(wordFinishCheckedSpec(wordAddWithCarry(width, a, b, false), negativeA, negativeB))
+                }
+            }
+        }
+    }
+}
+
+public theorem wordSubCheckedSpec<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordNarrowOne<width>(wordSubWide(left, right)) == wordSubChecked(left, right) by proof {
+    when (left) {
+        case SignedWord(a, negativeA) => {
+            when (right) {
+                case SignedWord(b, negativeB) => {
+                    @exact(wordFinishCheckedSpec(wordRippleCarry(width, a, b, true, true), negativeA, boolNot(negativeB)))
+                }
+            }
+        }
+    }
+}
+
+public fun <width: Nat> wordBitsAllZero(bits: Vec<Bool, width>): Bool #transparent = when (bits) {
+    case Vec.nil => true
+    case Vec.cons(k, bit, tail) => if (bit) false else wordBitsAllZero(tail)
+}
+
+public fun <width: Nat> wordIsZero(value: SignedWord<width>): Bool #transparent = when (value) {
+    case SignedWord(bits, negative) => if (negative) false else wordBitsAllZero(bits)
+}
+
+public fun wordZero(width: Nat): SignedWord<width> #transparent = SignedWord<width>(vecReplicate(width, false), false)

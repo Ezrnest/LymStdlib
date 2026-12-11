@@ -1,0 +1,162 @@
+package lym.collections.update
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.listSize
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+universe u
+
+public fun <A: Type u> listReplaceAt(xs: List<A>, index: Nat, replacement: A, valid: listInBounds(xs, index)): List<A> #transparent = when (xs) {
+    case List.nil => falseElim<List<A>>(valid)
+    case List.cons(head, tail) => when (index) {
+        case Zero => List.cons<A>(replacement, tail)
+        case Succ(previous) => List.cons<A>(head, listReplaceAt(tail, previous, replacement, valid))
+    }
+}
+
+// Independent content specification: all heads before the position are unchanged;
+// at the position the new head is replacement and the entire suffix is unchanged.
+public fun <A: Type u> sameExceptAt(before: List<A>, after: List<A>, index: Nat, replacement: A): Prop #transparent = when (before) {
+    case List.nil => False
+    case List.cons(head, tail) => when (after) {
+        case List.nil => False
+        case List.cons(newHead, newTail) => when (index) {
+            case Zero => And<newHead == replacement, newTail == tail>
+            case Succ(previous) => And<newHead == head, sameExceptAt<A>(tail, newTail, previous, replacement)>
+        }
+    }
+}
+
+public theorem sameExceptAtTarget<A: Type u>(before: List<A>):
+    (after: List<A>) -> (index: Nat) -> (replacement: A) ->
+        sameExceptAt(before, after, index, replacement) -> listAtValue(after, index, replacement) by proof {
+    @induct(before) {
+        case List.nil => { @intro(after) @intro(index) @intro(replacement) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(after) when (after) {
+                case List.nil => { @intro(index) @intro(replacement) @intro(impossible) when (impossible) {} }
+                case List.cons(next, rest) => {
+                    @intro(index) when (index) {
+                        case Zero => {
+                            @intro(replacement) @intro(changed) @destruct(changed, And(replaced, _))
+                            @exact(eqSym(next, replacement, replaced))
+                        }
+                        case Succ(previous) => {
+                            @intro(replacement) @intro(changed) @destruct(changed, And(_, relatedTail))
+                            @exact(ih(rest, previous, replacement, relatedTail))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem sameExceptAtOther<A: Type u>(before: List<A>):
+    (after: List<A>) -> (index: Nat) -> (replacement: A) -> sameExceptAt(before, after, index, replacement) ->
+        (query: Nat) -> (value: A) -> Not<query == index> ->
+        listAtValue(before, query, value) -> listAtValue(after, query, value) by proof {
+    @induct(before) {
+        case List.nil => { @intro(after) @intro(index) @intro(replacement) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(after) when (after) {
+                case List.nil => { @intro(index) @intro(replacement) @intro(impossible) when (impossible) {} }
+                case List.cons(next, rest) => {
+                    @intro(index) when (index) {
+                        case Zero => {
+                            @intro(replacement) @intro(changed) @destruct(changed, And(_, sameTail))
+                            @intro(query) when (query) {
+                                case Zero => {
+                                    @intro(value) @intro(different) @intro(found)
+                                    @have(impossible, False) { @exact(different(eqRefl(Zero))) }
+                                    when (impossible) {}
+                                }
+                                case Succ(queried) => {
+                                    @intro(value) @intro(different) @intro(found)
+                                    @rewrite(sameTail) @exact(found)
+                                }
+                            }
+                        }
+                        case Succ(previous) => {
+                            @intro(replacement) @intro(changed) @destruct(changed, And(sameHead, relatedTail))
+                            @intro(query) when (query) {
+                                case Zero => {
+                                    @intro(value) @intro(different) @intro(found)
+                                    @rewrite(sameHead) @exact(found)
+                                }
+                                case Succ(queried) => {
+                                    @intro(value) @intro(different) @intro(found)
+                                    @have(tailDifferent, Not<queried == previous>) {
+                                        @intro(same)
+                                        @exact(different(congrArg({ n: Nat -> Succ(n) }, queried, previous, same)))
+                                    }
+                                    @exact(ih(rest, previous, replacement, relatedTail, queried, value, tailDifferent, found))
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem sameExceptAtSize<A: Type u>(before: List<A>):
+    (after: List<A>) -> (index: Nat) -> (replacement: A) ->
+        sameExceptAt(before, after, index, replacement) -> listSize(after) == listSize(before) by proof {
+    @induct(before) {
+        case List.nil => { @intro(after) @intro(index) @intro(replacement) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(after) when (after) {
+                case List.nil => { @intro(index) @intro(replacement) @intro(impossible) when (impossible) {} }
+                case List.cons(next, rest) => {
+                    @intro(index) @intro(replacement) when (index) {
+                        case Zero => {
+                            @intro(same) @destruct(same, And(replaced, equalTail))
+                            @rewrite(equalTail) @exact(refl)
+                        }
+                        case Succ(previous) => {
+                            @intro(same) @destruct(same, And(equalHead, relatedTail))
+                            @rewrite(ih(rest, previous, replacement, relatedTail)) @exact(refl)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public fun <A: Type u> replaceAt(xs: List<A>, index: Size, replacement: A): List<A> #transparent
+    #requires (valid) { listInBounds(xs, index.toNat) }
+    #ensures { sameExceptAt(xs, result, index.toNat, replacement) } by proof {
+        // Generalize the position and its evidence before induction on the list.
+        @have(all, (input: List<A>) -> (position: Nat) -> (within: listInBounds(input, position)) ->
+            sameExceptAt(input, listReplaceAt(input, position, replacement, within), position, replacement)) {
+            @intro(input)
+            @induct(input) {
+                case List.nil => {
+                    @intro(position) @intro(impossible) when (impossible) {}
+                }
+                case List.cons(head, tail) with ih => {
+                    @intro(position) when (position) {
+                        case Zero => {
+                            @intro(within)
+                            @have(sameHead, replacement == replacement) { @exact(refl) }
+                            @have(sameTail, tail == tail) { @exact(refl) }
+                            @exact(And(sameHead, sameTail))
+                        }
+                        case Succ(previous) => {
+                            @intro(within)
+                            @have(sameHead, head == head) { @exact(refl) }
+                            @exact(And(sameHead, ih(previous, within)))
+                        }
+                    }
+                }
+            }
+        }
+        @exact(all(xs, index.toNat, valid))
+    }
+= listReplaceAt(xs, index.toNat, replacement, valid)

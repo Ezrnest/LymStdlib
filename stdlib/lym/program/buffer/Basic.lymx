@@ -1,0 +1,5 @@
+package lym.program.buffer
+
+import lym.core.*
+
+public class BufferFailure(val index: Nat) : Exception("buffer index out of bounds")

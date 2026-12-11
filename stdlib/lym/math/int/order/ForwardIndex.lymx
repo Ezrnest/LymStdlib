@@ -1,0 +1,258 @@
+package lym.math.int.order
+
+import lym.math.int.difference.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.Bool.false_eq_true_eq_False
+import lym.math.int.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem intAddNonnegative(start: Int, offset: Int):
+    intLessEqual(intZero, start) == true -> intLessEqual(intZero, offset) == true ->
+    intLessEqual(intZero, intAdd(start, offset)) == true by proof {
+    when (start) {
+        case Int.NonNeg(a) => when (offset) {
+            case Int.NonNeg(b) => {
+                @intro(startNonnegative) @intro(offsetNonnegative)
+                @have(sum, intAdd(Int.NonNeg(a), Int.NonNeg(b)) == Int.NonNeg(plus(a, b))) {
+                    @exact(intDifferenceZeroRight(plus(a, b)))
+                }
+                @rewrite(sum)
+                @exact(natLeBoolComplete(Zero, plus(a, b), True.intro))
+            }
+            case Int.NegSucc(b) => {
+                @intro(startNonnegative) @intro(offsetNonnegative)
+                @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(offsetNonnegative)) }
+                when (impossible) {}
+            }
+        }
+        case Int.NegSucc(a) => {
+            @intro(startNonnegative) @intro(offsetNonnegative)
+            @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(startNonnegative)) }
+            when (impossible) {}
+        }
+    }
+}
+
+public theorem intSuccessorNonnegative(index: Int, nonnegative: intLessEqual(intZero, index) == true):
+    intLessEqual(intZero, intAdd(index, 1)) == true by proof {
+    @have(oneNonnegative, intLessEqual(intZero, 1) == true) { @exact(refl) }
+    @exact(intAddNonnegative(index, 1, nonnegative, oneNonnegative))
+}
+
+private theorem intAsDifference(value: Int):
+    intFromDifference(intPositivePart(value), intNegativePart(value)) == value by proof {
+    when (value) {
+        case Int.NonNeg(magnitude) => @exact(intDifferenceZeroRight(magnitude))
+        case Int.NegSucc(previous) => @exact(refl)
+    }
+}
+
+// Compare signed values through cross sums of their natural difference pairs.
+private theorem intLessCanonical(left: Int, right: Int):
+    intLess(left, right) == natLeBool(
+        Succ(plus(intPositivePart(left), intNegativePart(right))),
+        plus(intNegativePart(left), intPositivePart(right))) by proof {
+    when (left) {
+        case Int.NonNeg(a) => when (right) {
+            case Int.NonNeg(b) => {
+                @rewrite(plusZeroRight(a))
+                @exact(refl)
+            }
+            case Int.NegSucc(b) => @exact(refl)
+        }
+        case Int.NegSucc(a) => when (right) {
+            case Int.NonNeg(b) => @exact(refl)
+            case Int.NegSucc(b) => {
+                @rewrite(plusZeroRight(a))
+                @exact(refl)
+            }
+        }
+    }
+}
+
+private theorem intLessDifferenceRight(left: Int, positive: Nat):
+    (negative: Nat) -> intLess(left, intFromDifference(positive, negative)) == natLeBool(
+        Succ(plus(intPositivePart(left), negative)), plus(intNegativePart(left), positive)) by proof {
+    @induct(positive) {
+        case Zero => {
+            @intro(negative) when (negative) {
+                case Zero => @exact(intLessCanonical(left, Int.NonNeg(Zero)))
+                case Succ(previous) => @exact(intLessCanonical(left, Int.NegSucc(previous)))
+            }
+        }
+        case Succ(previousPositive) with ih => {
+            @intro(negative) when (negative) {
+                case Zero => @exact(intLessCanonical(left, Int.NonNeg(Succ(previousPositive))))
+                case Succ(previousNegative) => {
+                    @rewrite(plusSuccRight(intPositivePart(left), previousNegative))
+                    @rewrite(plusSuccRight(intNegativePart(left), previousPositive))
+                    @exact(ih(previousNegative))
+                }
+            }
+        }
+    }
+}
+
+private theorem intLessDifferences(positive: Nat):
+    (negative: Nat) -> (otherPositive: Nat) -> (otherNegative: Nat) ->
+    intLess(intFromDifference(positive, negative), intFromDifference(otherPositive, otherNegative)) ==
+        natLeBool(Succ(plus(positive, otherNegative)), plus(negative, otherPositive)) by proof {
+    @induct(positive) {
+        case Zero => {
+            @intro(negative) when (negative) {
+                case Zero => {
+                    @intro(otherPositive) @intro(otherNegative)
+                    @exact(intLessDifferenceRight(Int.NonNeg(Zero), otherPositive, otherNegative))
+                }
+                case Succ(previous) => {
+                    @intro(otherPositive) @intro(otherNegative)
+                    @exact(intLessDifferenceRight(Int.NegSucc(previous), otherPositive, otherNegative))
+                }
+            }
+        }
+        case Succ(previousPositive) with ih => {
+            @intro(negative) when (negative) {
+                case Zero => {
+                    @intro(otherPositive) @intro(otherNegative)
+                    @exact(intLessDifferenceRight(Int.NonNeg(Succ(previousPositive)), otherPositive, otherNegative))
+                }
+                case Succ(previousNegative) => {
+                    @intro(otherPositive) @intro(otherNegative)
+                    @exact(ih(previousNegative, otherPositive, otherNegative))
+                }
+            }
+        }
+    }
+}
+
+private theorem natLessShift(prefix: Nat):
+    (left: Nat) -> (right: Nat) -> natLeBool(Succ(plus(prefix, left)), plus(prefix, right)) ==
+        natLeBool(Succ(left), right) by proof {
+    @induct(prefix) {
+        case Zero => { @intro(left) @intro(right) @exact(refl) }
+        case Succ(previous) with ih => { @intro(left) @intro(right) @exact(ih(left, right)) }
+    }
+}
+
+private theorem plusRegroup(a: Nat, b: Nat, c: Nat, d: Nat):
+    plus(plus(a, b), plus(c, d)) == plus(plus(a, c), plus(b, d)) by proof {
+    @rewrite(plusAssoc(a, b, plus(c, d)))
+    @rewrite(plusCommMiddle(b, c, d))
+    @rewriteBack(plusAssoc(a, c, plus(b, d)))
+    @exact(refl)
+}
+
+private theorem intAddLessDifferences(a: Nat, b: Nat, c: Nat, d: Nat, e: Nat, f: Nat):
+    intLess(intAdd(intFromDifference(a, b), intFromDifference(c, d)),
+        intAdd(intFromDifference(a, b), intFromDifference(e, f))) ==
+    intLess(intFromDifference(c, d), intFromDifference(e, f)) by proof {
+    @rewrite(intAddDifferences(a, b, c, d))
+    @rewrite(intAddDifferences(a, b, e, f))
+    @rewrite(intLessDifferences(plus(a, c), plus(b, d), plus(a, e), plus(b, f)))
+    @rewrite(intLessDifferences(c, d, e, f))
+    @rewrite(plusRegroup(a, c, b, f))
+    @rewrite(plusRegroup(b, d, a, e))
+    @rewrite(plusComm(b, a))
+    @exact(natLessShift(plus(a, b), plus(c, f), plus(d, e)))
+}
+
+private theorem intAddLessLeft(start: Int, left: Int, right: Int):
+    intLess(intAdd(start, left), intAdd(start, right)) == intLess(left, right) by proof {
+    @rewriteBack(intAsDifference(start))
+    @rewriteBack(intAsDifference(left))
+    @rewriteBack(intAsDifference(right))
+    @exact(intAddLessDifferences(intPositivePart(start), intNegativePart(start), intPositivePart(left),
+        intNegativePart(left), intPositivePart(right), intNegativePart(right)))
+}
+
+private theorem intAddSubCancelLeft(start: Int, end: Int): intAdd(start, intSub(end, start)) == end by proof {
+    @have(cancel, (a: Nat) -> (b: Nat) -> (c: Nat) -> (d: Nat) ->
+        intAdd(intFromDifference(a, b), intSub(intFromDifference(c, d), intFromDifference(a, b))) ==
+            intFromDifference(c, d)) {
+        @intro(a) @intro(b) @intro(c) @intro(d)
+        @rewrite(intSubDifferences(c, d, a, b))
+        @rewrite(intAddDifferences(a, b, plus(c, b), plus(d, a)))
+        @rewrite(plusComm(c, b))
+        @rewrite(plusComm(d, a))
+        @rewriteBack(plusAssoc(a, b, c))
+        @rewriteBack(plusAssoc(b, a, d))
+        @rewrite(plusComm(b, a))
+        @exact(intDifferenceShift(plus(a, b), c, d))
+    }
+    @rewriteBack(intAsDifference(start))
+    @rewriteBack(intAsDifference(end))
+    @exact(cancel(intPositivePart(start), intNegativePart(start), intPositivePart(end), intNegativePart(end)))
+}
+
+public theorem intAddLessOfLessSub(start: Int, offset: Int, length: Int,
+    slack: intLess(offset, intSub(length, start)) == true): intLess(intAdd(start, offset), length) == true by proof {
+    @have(shifted, intLess(intAdd(start, offset), intAdd(start, intSub(length, start))) == true) {
+        @rewrite(intAddLessLeft(start, offset, intSub(length, start)))
+        @exact(slack)
+    }
+    @rewriteBack(intAddSubCancelLeft(start, length))
+    @exact(shifted)
+}
+
+private theorem intAddComm(left: Int, right: Int): intAdd(left, right) == intAdd(right, left) by proof {
+    @rewrite(plusComm(intPositivePart(left), intPositivePart(right)))
+    @rewrite(plusComm(intNegativePart(left), intNegativePart(right)))
+    @exact(refl)
+}
+
+public theorem intSuccessorLessOfLessPred(index: Int, length: Int,
+    slack: intLess(index, intSub(length, 1)) == true): intLess(intAdd(index, 1), length) == true by proof {
+    @rewrite(intAddComm(index, 1))
+    @exact(intAddLessOfLessSub(1, index, length, slack))
+}
+
+private theorem intLessOfLessOfLe(left: Int, middle: Int, right: Int):
+    intLess(left, middle) == true -> intLessEqual(middle, right) == true -> intLess(left, right) == true by proof {
+    when (middle) {
+        case Int.NonNeg(b) => when (right) {
+            case Int.NonNeg(c) => when (left) {
+                case Int.NonNeg(a) => {
+                    @intro(strict) @intro(weak)
+                    @exact(natLeBoolComplete(Succ(a), c, natLeTransitive(Succ(a), b, c,
+                        natLeBoolTrue(Succ(a), b, strict), natLeBoolTrue(b, c, weak))))
+                }
+                case Int.NegSucc(a) => { @intro(strict) @intro(weak) @exact(refl) }
+            }
+            case Int.NegSucc(c) => {
+                @intro(strict) @intro(weak)
+                @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(weak)) }
+                when (impossible) {}
+            }
+        }
+        case Int.NegSucc(b) => when (left) {
+            case Int.NonNeg(a) => {
+                @intro(strict) @intro(weak)
+                @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(strict)) }
+                when (impossible) {}
+            }
+            case Int.NegSucc(a) => when (right) {
+                case Int.NonNeg(c) => { @intro(strict) @intro(weak) @exact(refl) }
+                case Int.NegSucc(c) => {
+                    @intro(strict) @intro(weak)
+                    @have(lifted, natLe(Succ(c), Succ(b))) { @exact(natLeBoolTrue(c, b, weak)) }
+                    @exact(natLeBoolComplete(Succ(c), a, natLeTransitive(Succ(c), Succ(b), a,
+                        lifted, natLeBoolTrue(Succ(b), a, strict))))
+                }
+            }
+        }
+    }
+}
+
+public theorem intAddLessOfRange(span: Int, start: Int, offset: Int, length: Int,
+    offsetBelow: intLess(offset, span) == true, endBound: intLessEqual(intAdd(start, span), length) == true):
+    intLess(intAdd(start, offset), length) == true by proof {
+    @have(strict, intLess(intAdd(start, offset), intAdd(start, span)) == true) {
+        @rewrite(intAddLessLeft(start, offset, span))
+        @exact(offsetBelow)
+    }
+    @exact(intLessOfLessOfLe(intAdd(start, offset), intAdd(start, span), length, strict, endBound))
+}

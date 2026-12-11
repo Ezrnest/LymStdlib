@@ -1,0 +1,142 @@
+package lym.logic.relation
+
+import lym.logic.laws.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.function.*
+
+universe u, v, w
+
+public type Reflexive(A: Sort u, relation: A -> A -> Prop) = (a: A) -> relation(a, a)
+public type Symmetric(A: Sort u, relation: A -> A -> Prop) =
+    (a: A) -> (b: A) -> relation(a, b) -> relation(b, a)
+public type Transitive(A: Sort u, relation: A -> A -> Prop) =
+    (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c)
+public type Antisymmetric(A: Sort u, relation: A -> A -> Prop) =
+    (a: A) -> (b: A) -> relation(a, b) -> relation(b, a) -> a == b
+public type Irreflexive(A: Sort u, relation: A -> A -> Prop) = (a: A) -> Not<relation(a, a)>
+public type Asymmetric(A: Sort u, relation: A -> A -> Prop) =
+    (a: A) -> (b: A) -> relation(a, b) -> Not<relation(b, a)>
+public type Total(A: Sort u, relation: A -> A -> Prop) =
+    (a: A) -> (b: A) -> Or<relation(a, b), relation(b, a)>
+public type Subrelation(A: Sort u, B: Sort v, smaller: A -> B -> Prop, larger: A -> B -> Prop) =
+    (a: A) -> (b: B) -> smaller(a, b) -> larger(a, b)
+
+public fun <A: Sort u, B: Sort v> relationFlip(relation: A -> B -> Prop): B -> A -> Prop =
+    { b: B, a: A -> relation(a, b) }
+
+public fun <A: Sort u, B: Sort v> relationPullback(relation: B -> B -> Prop, f: A -> B): A -> A -> Prop =
+    { a: A, b: A -> relation(f(a), f(b)) }
+
+// Reuse the existing Equivalence declaration from lym.logic.Equality.
+public theorem Equivalence.reflexive<A: Sort u>(relation: A -> A -> Prop, evidence: Equivalence<A, relation>):
+    Reflexive<A, relation> by proof {
+    @destruct(evidence, Equivalence(reflexive, symmetric, transitive)) @exact(reflexive)
+}
+
+public theorem Equivalence.symmetric<A: Sort u>(relation: A -> A -> Prop, evidence: Equivalence<A, relation>):
+    Symmetric<A, relation> by proof {
+    @destruct(evidence, Equivalence(reflexive, symmetric, transitive)) @exact(symmetric)
+}
+
+public theorem Equivalence.transitive<A: Sort u>(relation: A -> A -> Prop, evidence: Equivalence<A, relation>):
+    Transitive<A, relation> by proof {
+    @destruct(evidence, Equivalence(reflexive, symmetric, transitive)) @exact(transitive)
+}
+
+public theorem Relation.Subrelation.refl<A: Sort u, B: Sort v>(relation: A -> B -> Prop):
+    Subrelation<A, B, relation, relation> by proof {
+    @intro(a) @intro(b) @intro(related) @exact(related)
+}
+
+public theorem Relation.Subrelation.trans<A: Sort u, B: Sort v>(
+    first: A -> B -> Prop, middle: A -> B -> Prop, last: A -> B -> Prop,
+    firstStep: Subrelation<A, B, first, middle>, lastStep: Subrelation<A, B, middle, last>):
+    Subrelation<A, B, first, last> by proof {
+    @intro(a) @intro(b) @intro(related) @exact(lastStep(a, b, firstStep(a, b, related)))
+}
+
+public theorem Relation.Symmetric.iff<A: Sort u>(relation: A -> A -> Prop,
+    symmetric: Symmetric<A, relation>, a: A, b: A): Iff<relation(a, b), relation(b, a)> by proof {
+    @exact(And({ forward: relation(a, b) -> symmetric(a, b, forward) },
+        { backward: relation(b, a) -> symmetric(b, a, backward) }))
+}
+
+public theorem Relation.flip_flip<A: Sort u, B: Sort v>(relation: A -> B -> Prop):
+    relationFlip(relationFlip(relation)) == relation by proof { @exact(refl) }
+
+public theorem Relation.Reflexive.flip<A: Sort u>(relation: A -> A -> Prop, reflexive: Reflexive<A, relation>):
+    Reflexive<A, relationFlip(relation)> by proof { @exact(reflexive) }
+
+public theorem Relation.Symmetric.flip<A: Sort u>(relation: A -> A -> Prop, symmetric: Symmetric<A, relation>):
+    Symmetric<A, relationFlip(relation)> by proof {
+    @intro(a) @intro(b) @intro(related) @exact(symmetric(b, a, related))
+}
+
+public theorem Relation.Transitive.flip<A: Sort u>(relation: A -> A -> Prop, transitive: Transitive<A, relation>):
+    Transitive<A, relationFlip(relation)> by proof {
+    @intro(a) @intro(b) @intro(c) @intro(first) @intro(second)
+    @exact(transitive(c, b, a, second, first))
+}
+
+public theorem Relation.Reflexive.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    reflexive: Reflexive<B, relation>): Reflexive<A, relationPullback(relation, f)> by proof {
+    @intro(a) @exact(reflexive(f(a)))
+}
+
+public theorem Relation.Symmetric.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    symmetric: Symmetric<B, relation>): Symmetric<A, relationPullback(relation, f)> by proof {
+    @intro(a) @intro(b) @intro(related) @exact(symmetric(f(a), f(b), related))
+}
+
+public theorem Relation.Transitive.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    transitive: Transitive<B, relation>): Transitive<A, relationPullback(relation, f)> by proof {
+    @intro(a) @intro(b) @intro(c) @intro(first) @intro(second)
+    @exact(transitive(f(a), f(b), f(c), first, second))
+}
+
+public theorem Relation.Antisymmetric.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    antisymmetric: Antisymmetric<B, relation>, injective: Injective<A, B, f>):
+    Antisymmetric<A, relationPullback(relation, f)> by proof {
+    @intro(a) @intro(b) @intro(forward) @intro(backward)
+    @exact(injective(a, b, antisymmetric(f(a), f(b), forward, backward)))
+}
+
+public theorem Relation.Irreflexive.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    irreflexive: Irreflexive<B, relation>): Irreflexive<A, relationPullback(relation, f)> by proof {
+    @intro(a) @exact(irreflexive(f(a)))
+}
+
+public theorem Relation.Asymmetric.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    asymmetric: Asymmetric<B, relation>): Asymmetric<A, relationPullback(relation, f)> by proof {
+    @intro(a) @intro(b) @intro(related) @exact(asymmetric(f(a), f(b), related))
+}
+
+public theorem Relation.Total.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    total: Total<B, relation>): Total<A, relationPullback(relation, f)> by proof {
+    @intro(a) @intro(b) @exact(total(f(a), f(b)))
+}
+
+public theorem Equivalence.pullback<A: Sort u, B: Sort v>(relation: B -> B -> Prop, f: A -> B,
+    evidence: Equivalence<B, relation>): Equivalence<A, relationPullback(relation, f)> by proof {
+    @exact(Equivalence(Relation.Reflexive.pullback(relation, f, Equivalence.reflexive(relation, evidence)),
+        Relation.Symmetric.pullback(relation, f, Equivalence.symmetric(relation, evidence)),
+        Relation.Transitive.pullback(relation, f, Equivalence.transitive(relation, evidence))))
+}
+
+public theorem Relation.pullback_comp<A: Sort u, B: Sort v, C: Sort w>(relation: C -> C -> Prop, g: B -> C, f: A -> B):
+    relationPullback(relationPullback(relation, g), f) == relationPullback(relation, functionCompose(g, f)) by proof {
+    @exact(refl)
+}
+
+public theorem Relation.Asymmetric.irreflexive<A: Sort u>(relation: A -> A -> Prop, asymmetric: Asymmetric<A, relation>):
+    Irreflexive<A, relation> by proof {
+    @intro(a) @intro(related) @exact(asymmetric(a, a, related, related))
+}
+
+public theorem Relation.Transitive.asymmetric<A: Sort u>(relation: A -> A -> Prop,
+    transitive: Transitive<A, relation>, irreflexive: Irreflexive<A, relation>): Asymmetric<A, relation> by proof {
+    @intro(a) @intro(b) @intro(forward) @intro(backward)
+    @exact(irreflexive(a, transitive(a, b, a, forward, backward)))
+}

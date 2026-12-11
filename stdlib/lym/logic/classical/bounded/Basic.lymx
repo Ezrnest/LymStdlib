@@ -1,0 +1,15 @@
+package lym.logic.classical.bounded
+
+import lym.logic.decidable.bounded.*
+import lym.logic.*
+import lym.logic.bounded.*
+import lym.logic.decidable.*
+import lym.logic.classical.*
+
+universe u
+
+public theorem not_forall₂<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop):
+    Iff<Not<BAll<A, p, P>>, BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>> by proof {
+    @exact(notForall₂OfCases(p, P, excludedMiddle(BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>),
+        { x: A, h: p(x) -> excludedMiddle(P(x, h)) }))
+}

@@ -1,0 +1,155 @@
+package lym.math.int.product
+
+import lym.math.int.difference.*
+import lym.core.*
+import lym.logic.bool.*
+import lym.math.int.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+
+private theorem intProductRegroup(a: Nat, b: Nat, c: Nat, d: Nat):
+    plus(plus(a, b), plus(c, d)) == plus(plus(a, c), plus(b, d)) by proof {
+    @rewrite(plusAssoc(a, b, plus(c, d)))
+    @rewrite(plusCommMiddle(b, c, d))
+    @rewriteBack(plusAssoc(a, c, plus(b, d)))
+    @exact(refl)
+}
+
+private theorem intProductBalanceLeft(p: Nat, n: Nat, otherP: Nat, otherN: Nat, q: Nat, m: Nat,
+    balance: plus(p, otherN) == plus(n, otherP)):
+    plus(plus(times(p, q), times(n, m)), plus(times(otherP, m), times(otherN, q))) ==
+    plus(plus(times(p, m), times(n, q)), plus(times(otherP, q), times(otherN, m))) by proof {
+    @have(positive, plus(plus(times(p, q), times(n, m)), plus(times(otherP, m), times(otherN, q))) ==
+        plus(times(plus(p, otherN), q), times(plus(n, otherP), m))) {
+        @rewrite(plusComm(times(otherP, m), times(otherN, q)))
+        @rewrite(intProductRegroup(times(p, q), times(n, m), times(otherN, q), times(otherP, m)))
+        @rewriteBack(timesPlusLeft(p, otherN, q))
+        @rewriteBack(timesPlusLeft(n, otherP, m))
+        @exact(refl)
+    }
+    @have(negative, plus(plus(times(p, m), times(n, q)), plus(times(otherP, q), times(otherN, m))) ==
+        plus(times(plus(n, otherP), q), times(plus(p, otherN), m))) {
+        @rewrite(plusComm(times(p, m), times(n, q)))
+        @rewrite(intProductRegroup(times(n, q), times(p, m), times(otherP, q), times(otherN, m)))
+        @rewriteBack(timesPlusLeft(n, otherP, q))
+        @rewriteBack(timesPlusLeft(p, otherN, m))
+        @exact(refl)
+    }
+    @rewrite(positive)
+    @rewrite(negative)
+    @rewrite(balance)
+    @exact(refl)
+}
+
+public theorem intProductSameLeft(p: Nat, n: Nat, otherP: Nat, otherN: Nat, q: Nat, m: Nat,
+    balance: plus(p, otherN) == plus(n, otherP)):
+    intMultiplyDifferences(p, n, q, m) == intMultiplyDifferences(otherP, otherN, q, m) by proof {
+    @exact(intDifferenceEq(plus(times(p, q), times(n, m)), plus(times(p, m), times(n, q)),
+        plus(times(otherP, q), times(otherN, m)), plus(times(otherP, m), times(otherN, q)),
+        intProductBalanceLeft(p, n, otherP, otherN, q, m, balance)))
+}
+
+public theorem intProductComm(p: Nat, n: Nat, q: Nat, m: Nat):
+    intMultiplyDifferences(p, n, q, m) == intMultiplyDifferences(q, m, p, n) by proof {
+    @have(expand, intMultiplyDifferences(p, n, q, m) ==
+        intFromDifference(plus(times(p, q), times(n, m)), plus(times(p, m), times(n, q)))) {
+        @exact(refl)
+    }
+    @rewrite(expand)
+    @rewrite(timesComm(p, q))
+    @rewrite(timesComm(n, m))
+    @rewrite(timesComm(p, m))
+    @rewrite(timesComm(n, q))
+    @rewrite(plusComm(times(m, p), times(q, n)))
+    @exact(refl)
+}
+
+public theorem intProductSameRight(p: Nat, n: Nat, q: Nat, m: Nat, otherQ: Nat, otherM: Nat,
+    balance: plus(q, otherM) == plus(m, otherQ)):
+    intMultiplyDifferences(p, n, q, m) == intMultiplyDifferences(p, n, otherQ, otherM) by proof {
+    @rewrite(intProductComm(p, n, q, m))
+    @rewrite(intProductSameLeft(q, m, otherQ, otherM, p, n, balance))
+    @exact(intProductComm(otherQ, otherM, p, n))
+}
+
+public theorem intMulDifferences(p: Nat, n: Nat, q: Nat, m: Nat):
+    intMul(intFromDifference(p, n), intFromDifference(q, m)) == intMultiplyDifferences(p, n, q, m) by proof {
+    @have(expand, intMul(intFromDifference(p, n), intFromDifference(q, m)) ==
+        intMultiplyDifferences(intPositivePart(intFromDifference(p, n)), intNegativePart(intFromDifference(p, n)),
+            intPositivePart(intFromDifference(q, m)), intNegativePart(intFromDifference(q, m)))) { @exact(refl) }
+    @rewrite(expand)
+    @rewrite(intProductSameLeft(intPositivePart(intFromDifference(p, n)), intNegativePart(intFromDifference(p, n)),
+        p, n, intPositivePart(intFromDifference(q, m)), intNegativePart(intFromDifference(q, m)), intDifferenceBalance(p, n)))
+    @exact(intProductSameRight(p, n, intPositivePart(intFromDifference(q, m)), intNegativePart(intFromDifference(q, m)),
+        q, m, intDifferenceBalance(q, m)))
+}
+
+public fun intSignedMagnitude(negative: Bool, magnitude: Nat): Int #transparent =
+    intFromDifference(if (negative) Zero else magnitude, if (negative) magnitude else Zero)
+
+public theorem intMulSignedMagnitudes(a: Bool, b: Bool, left: Nat, right: Nat):
+    intMul(intSignedMagnitude(a, left), intSignedMagnitude(b, right)) ==
+        intSignedMagnitude(boolXor(a, b), times(left, right)) by proof {
+    @rewrite(intMulDifferences(if (a) Zero else left, if (a) left else Zero, if (b) Zero else right, if (b) right else Zero))
+    when (a) {
+        case false => when (b) {
+            case false => {
+                @have(reduce, intMultiplyDifferences(left, Zero, right, Zero) ==
+                    intFromDifference(plus(times(left, right), Zero), plus(times(left, Zero), Zero))) { @exact(refl) }
+                @rewrite(reduce)
+                @rewrite(timesZeroRight(left))
+                @rewrite(plusZeroRight(times(left, right)))
+                @exact(refl)
+            }
+            case true => {
+                @have(reduce, intMultiplyDifferences(left, Zero, Zero, right) ==
+                    intFromDifference(plus(times(left, Zero), Zero), plus(times(left, right), Zero))) { @exact(refl) }
+                @rewrite(reduce)
+                @rewrite(timesZeroRight(left))
+                @rewrite(plusZeroRight(times(left, right)))
+                @exact(refl)
+            }
+        }
+        case true => when (b) {
+            case false => {
+                @have(reduce, intMultiplyDifferences(Zero, left, right, Zero) ==
+                    intFromDifference(times(left, Zero), times(left, right))) { @exact(refl) }
+                @rewrite(reduce)
+                @rewrite(timesZeroRight(left))
+                @exact(refl)
+            }
+            case true => {
+                @have(reduce, intMultiplyDifferences(Zero, left, Zero, right) ==
+                    intFromDifference(times(left, right), times(left, Zero))) { @exact(refl) }
+                @rewrite(reduce)
+                @rewrite(timesZeroRight(left))
+                @exact(refl)
+            }
+        }
+    }
+}
+
+public theorem intMulFromRightFirstMagnitude(a: Bool, b: Bool, left: Int, right: Int, p: Nat, q: Nat, qWide: Nat,
+    leftValue: left == intSignedMagnitude(a, q), rightValue: right == intSignedMagnitude(b, p), sameMagnitude: qWide == q):
+    intSignedMagnitude(boolXor(a, b), times(p, qWide)) == intMul(left, right) by proof {
+    @rewrite(sameMagnitude)
+    @rewrite(timesComm(p, q))
+    @rewriteBack(intMulSignedMagnitudes(a, b, q, p))
+    @rewriteBack(leftValue)
+    @rewriteBack(rightValue)
+    @exact(refl)
+}
+
+public theorem intMulZeroLeft(value: Int): intMul(Int.NonNeg(Zero), value) == Int.NonNeg(Zero) by proof {
+    @exact(refl)
+}
+
+public theorem intMulZeroRight(value: Int): intMul(value, Int.NonNeg(Zero)) == Int.NonNeg(Zero) by proof {
+    @have(expand, intMul(value, Int.NonNeg(Zero)) ==
+        intFromDifference(plus(times(intPositivePart(value), Zero), times(intNegativePart(value), Zero)),
+            plus(times(intPositivePart(value), Zero), times(intNegativePart(value), Zero)))) { @exact(refl) }
+    @rewrite(expand)
+    @rewrite(timesZeroRight(intPositivePart(value)))
+    @rewrite(timesZeroRight(intNegativePart(value)))
+    @exact(refl)
+}

@@ -1,0 +1,28 @@
+package lym.logic.decidable.beq.extensionality
+
+import lym.logic.*
+import lym.logic.decidable.*
+import lym.logic.decidable.beq.*
+import lym.logic.extensionality.function.laws.*
+
+universe u
+
+// BEq is an explicit comparator function in Lym; no lawfulness is required.
+public theorem beq_ext<A: Type u>(first: BEq<A>, second: BEq<A>,
+    pointwise: (x: A) -> (y: A) -> first(x, y) == second(x, y)): first == second by proof {
+    @exact(funExtNondependent<A, A -> Bool>(first, second,
+        { x: A -> funExtNondependent<A, Bool>(first(x), second(x), pointwise(x)) }))
+}
+
+public theorem lawful_beq_subsingleton<A: Type u>(first: BEq<A>, second: BEq<A>,
+    firstLawful: LawfulBEq<A, first>, secondLawful: LawfulBEq<A, second>): first == second by proof {
+    @have(pointwise, (x: A) -> (y: A) -> first(x, y) == second(x, y)) {
+        @intro(x) @intro(y)
+        @destruct(firstLawful(x, y), And(firstToPath, pathToFirst))
+        @destruct(secondLawful(x, y), And(secondToPath, pathToSecond))
+        @exact(boolEqOfTrueIff(first(x, y), second(x, y), And(
+            { matches: first(x, y) == true -> pathToSecond(firstToPath(matches)) },
+            { matches: second(x, y) == true -> pathToFirst(secondToPath(matches)) })))
+    }
+    @exact(beq_ext(first, second, pointwise))
+}

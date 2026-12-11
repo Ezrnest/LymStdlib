@@ -1,0 +1,263 @@
+package lym.text.operations
+
+import lym.text.whitespace.*
+import lym.text.*
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+
+public fun textTrimStartUnits(units: List<Char>, whitespace: Char -> Bool): List<Char> = when (units) {
+    case List.nil => List.nil<Char>
+    case List.cons(head, tail) => when (whitespace(head)) {
+        case true => textTrimStartUnits(tail, whitespace)
+        case false => units
+    }
+}
+
+public fun textTrimEndStep(head: Char, tail: List<Char>, whitespace: Char -> Bool): List<Char> = when (tail) {
+    case List.nil => when (whitespace(head)) {
+        case true => List.nil<Char>
+        case false => List.cons<Char>(head, List.nil<Char>)
+    }
+    case List.cons(next, rest) => List.cons<Char>(head, tail)
+}
+
+public fun textTrimEndUnits(units: List<Char>, whitespace: Char -> Bool): List<Char> = when (units) {
+    case List.nil => List.nil<Char>
+    case List.cons(head, tail) => textTrimEndStep(head, textTrimEndUnits(tail, whitespace), whitespace)
+}
+
+public fun textTrimWith(value: String, whitespace: Char -> Bool): String =
+    String(textTrimStartUnits(textTrimEndUnits(value.units, whitespace), whitespace))
+
+public fun textTrim(value: String): String = textTrimWith(value, charIsWhitespace)
+
+public fun textFrontClean(units: List<Char>, whitespace: Char -> Bool): Prop = when (units) {
+    case List.nil => True
+    case List.cons(head, tail) => whitespace(head) == false
+}
+
+public fun textBackClean(units: List<Char>, whitespace: Char -> Bool): Prop = when (units) {
+    case List.nil => True
+    case List.cons(head, tail) => when (tail) {
+        case List.nil => whitespace(head) == false
+        case List.cons(next, rest) => textBackClean(tail, whitespace)
+    }
+}
+
+public theorem textTrimStartClean(units: List<Char>, whitespace: Char -> Bool):
+    textFrontClean(textTrimStartUnits(units, whitespace), whitespace) by proof {
+    @induct(units) {
+        case List.nil => @exact(True.intro)
+        case List.cons(head, tail) with ih => {
+            when (boolCases(whitespace(head))) {
+                case Or.inl(hit) => { @rewrite(hit) @exact(ih) }
+                case Or.inr(miss) => { @rewrite(miss) @exact(miss) }
+            }
+        }
+    }
+}
+
+public theorem textTrimStartOfClean(units: List<Char>, whitespace: Char -> Bool):
+    textFrontClean(units, whitespace) -> textTrimStartUnits(units, whitespace) == units by proof {
+    when (units) {
+        case List.nil => { @intro(clean) @exact(refl) }
+        case List.cons(head, tail) => { @intro(clean) @rewrite(clean) @exact(refl) }
+    }
+}
+
+public theorem textTrimStartIdempotent(units: List<Char>, whitespace: Char -> Bool):
+    textTrimStartUnits(textTrimStartUnits(units, whitespace), whitespace) == textTrimStartUnits(units, whitespace) by proof {
+    @exact(textTrimStartOfClean(textTrimStartUnits(units, whitespace), whitespace, textTrimStartClean(units, whitespace)))
+}
+
+public theorem textBackCleanTail(head: Char, tail: List<Char>, whitespace: Char -> Bool):
+    textBackClean(List.cons<Char>(head, tail), whitespace) -> textBackClean(tail, whitespace) by proof {
+    when (tail) {
+        case List.nil => { @intro(clean) @exact(True.intro) }
+        case List.cons(next, rest) => { @intro(clean) @exact(clean) }
+    }
+}
+
+public theorem textTrimStartKeepsBackClean(units: List<Char>, whitespace: Char -> Bool):
+    textBackClean(units, whitespace) -> textBackClean(textTrimStartUnits(units, whitespace), whitespace) by proof {
+    @induct(units) {
+        case List.nil => { @intro(clean) @exact(True.intro) }
+        case List.cons(head, tail) with ih => {
+            @intro(clean)
+            @have(tailClean, textBackClean(tail, whitespace)) { @exact(textBackCleanTail(head, tail, whitespace, clean)) }
+            when (boolCases(whitespace(head))) {
+                case Or.inl(hit) => { @rewrite(hit) @exact(ih(tailClean)) }
+                case Or.inr(miss) => { @rewrite(miss) @exact(clean) }
+            }
+        }
+    }
+}
+
+public theorem textTrimEndOfClean(units: List<Char>, whitespace: Char -> Bool):
+    textBackClean(units, whitespace) -> textTrimEndUnits(units, whitespace) == units by proof {
+    @induct(units) {
+        case List.nil => { @intro(clean) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(clean)
+            @rewrite(ih(textBackCleanTail(head, tail, whitespace, clean)))
+            when (tail) {
+                case List.nil => { @intro(inductionAtEnd) @intro(cleanAtEnd) @rewrite(cleanAtEnd) @exact(refl) }
+                case List.cons(next, rest) => { @intro(inductionAtEnd) @intro(cleanAtEnd) @exact(refl) }
+            }
+        }
+    }
+}
+
+public theorem textTrimEndStepClean(head: Char, tail: List<Char>, whitespace: Char -> Bool):
+    textBackClean(tail, whitespace) -> textBackClean(textTrimEndStep(head, tail, whitespace), whitespace) by proof {
+    when (tail) {
+        case List.nil => {
+            @intro(clean)
+            when (boolCases(whitespace(head))) {
+                case Or.inl(hit) => { @rewrite(hit) @exact(True.intro) }
+                case Or.inr(miss) => { @rewrite(miss) @exact(miss) }
+            }
+        }
+        case List.cons(next, rest) => { @intro(clean) @exact(clean) }
+    }
+}
+
+public theorem textTrimEndClean(units: List<Char>, whitespace: Char -> Bool):
+    textBackClean(textTrimEndUnits(units, whitespace), whitespace) by proof {
+    @induct(units) {
+        case List.nil => @exact(True.intro)
+        case List.cons(head, tail) with ih => {
+            @exact(textTrimEndStepClean(head, textTrimEndUnits(tail, whitespace), whitespace, ih))
+        }
+    }
+}
+
+public theorem textTrimFrontClean(value: String, whitespace: Char -> Bool):
+    textFrontClean(textTrimWith(value, whitespace).units, whitespace) by proof {
+    @exact(textTrimStartClean(textTrimEndUnits(value.units, whitespace), whitespace))
+}
+
+public theorem textTrimBackClean(value: String, whitespace: Char -> Bool):
+    textBackClean(textTrimWith(value, whitespace).units, whitespace) by proof {
+    @exact(textTrimStartKeepsBackClean(textTrimEndUnits(value.units, whitespace), whitespace,
+        textTrimEndClean(value.units, whitespace)))
+}
+
+public theorem textTrimOfClean(value: String, whitespace: Char -> Bool,
+    front: textFrontClean(value.units, whitespace), back: textBackClean(value.units, whitespace)):
+    textTrimWith(value, whitespace) == value by proof {
+    @rewrite(textTrimEndOfClean(value.units, whitespace, back))
+    @rewrite(textTrimStartOfClean(value.units, whitespace, front))
+    @exact(textUnitsReconstruct(value))
+}
+
+public theorem textTrimWithIdempotent(value: String, whitespace: Char -> Bool):
+    textTrimWith(textTrimWith(value, whitespace), whitespace) == textTrimWith(value, whitespace) by proof {
+    @exact(textTrimOfClean(textTrimWith(value, whitespace), whitespace,
+        textTrimFrontClean(value, whitespace), textTrimBackClean(value, whitespace)))
+}
+
+public theorem textTrimIdempotent(value: String): textTrim(textTrim(value)) == textTrim(value) by proof {
+    @exact(textTrimWithIdempotent(value, charIsWhitespace))
+}
+
+public fun textAllWhitespace(units: List<Char>, whitespace: Char -> Bool): Prop = when (units) {
+    case List.nil => True
+    case List.cons(head, tail) => And<whitespace(head) == true, textAllWhitespace(tail, whitespace)>
+}
+
+public theorem textTrimStartDecompose(units: List<Char>, whitespace: Char -> Bool):
+    Exists<List<Char>, { prefix: List<Char> -> And<textAllWhitespace(prefix, whitespace),
+        units == listAppend(prefix, textTrimStartUnits(units, whitespace))> }> by proof {
+    @induct(units) {
+        case List.nil => @exact(Exists(List.nil<Char>, And(True.intro, eqRefl(List.nil<Char>))))
+        case List.cons(head, tail) with ih => {
+            when (boolCases(whitespace(head))) {
+                case Or.inl(hit) => {
+                    @destruct(ih, Exists(prefix, And(white, same)))
+                    @have(path, List.cons<Char>(head, tail) == listAppend(List.cons<Char>(head, prefix),
+                        textTrimStartUnits(List.cons<Char>(head, tail), whitespace))) {
+                        @rewrite(hit) @rewriteBack(same) @exact(refl)
+                    }
+                    @exact(Exists(List.cons<Char>(head, prefix), And(And(hit, white), path)))
+                }
+                case Or.inr(miss) => {
+                    @have(path, List.cons<Char>(head, tail) ==
+                        listAppend(List.nil<Char>, textTrimStartUnits(List.cons<Char>(head, tail), whitespace))) {
+                        @rewrite(miss) @exact(refl)
+                    }
+                    @exact(Exists(List.nil<Char>, And(True.intro, path)))
+                }
+            }
+        }
+    }
+}
+
+public theorem textTrimEndStepDecompose(head: Char, trimmed: List<Char>, removed: List<Char>,
+    whitespace: Char -> Bool, white: textAllWhitespace(removed, whitespace)):
+    Exists<List<Char>, { suffix: List<Char> -> And<textAllWhitespace(suffix, whitespace),
+        List.cons<Char>(head, listAppend(trimmed, removed)) == listAppend(textTrimEndStep(head, trimmed, whitespace), suffix)> }> by proof {
+    when (trimmed) {
+        case List.nil => {
+            when (boolCases(whitespace(head))) {
+                case Or.inl(hit) => {
+                    @have(path, List.cons<Char>(head, removed) ==
+                        listAppend(textTrimEndStep(head, List.nil<Char>, whitespace), List.cons<Char>(head, removed))) {
+                        @rewrite(hit) @exact(refl)
+                    }
+                    @exact(Exists(List.cons<Char>(head, removed), And(And(hit, white), path)))
+                }
+                case Or.inr(miss) => {
+                    @have(path, List.cons<Char>(head, removed) ==
+                        listAppend(textTrimEndStep(head, List.nil<Char>, whitespace), removed)) {
+                        @rewrite(miss) @exact(refl)
+                    }
+                    @exact(Exists(removed, And(white, path)))
+                }
+            }
+        }
+        case List.cons(next, rest) => @exact(Exists(removed, And(white, eqRefl(List.cons<Char>(head,
+            listAppend(List.cons<Char>(next, rest), removed))))))
+    }
+}
+
+public theorem textTrimEndDecompose(units: List<Char>, whitespace: Char -> Bool):
+    Exists<List<Char>, { suffix: List<Char> -> And<textAllWhitespace(suffix, whitespace),
+        units == listAppend(textTrimEndUnits(units, whitespace), suffix)> }> by proof {
+    @induct(units) {
+        case List.nil => @exact(Exists(List.nil<Char>, And(True.intro, eqRefl(List.nil<Char>))))
+        case List.cons(head, tail) with ih => {
+            @destruct(ih, Exists(removed, And(white, same)))
+            @destruct(textTrimEndStepDecompose(head, textTrimEndUnits(tail, whitespace), removed, whitespace, white), Exists(suffix, And(allWhite, path)))
+            @have(full, List.cons<Char>(head, tail) == listAppend(textTrimEndUnits(List.cons<Char>(head, tail), whitespace), suffix)) {
+                @exact(eqTrans(List.cons<Char>(head, tail),
+                    List.cons<Char>(head, listAppend(textTrimEndUnits(tail, whitespace), removed)),
+                    listAppend(textTrimEndUnits(List.cons<Char>(head, tail), whitespace), suffix),
+                    congrArg({ rest: List<Char> -> List.cons<Char>(head, rest) }, tail,
+                        listAppend(textTrimEndUnits(tail, whitespace), removed), same), path))
+            }
+            @exact(Exists(suffix, And(allWhite, full)))
+        }
+    }
+}
+
+public theorem textTrimPreservesContent(value: String, whitespace: Char -> Bool):
+    Exists<List<Char>, { prefix: List<Char> -> Exists<List<Char>, { suffix: List<Char> ->
+        And<textAllWhitespace(prefix, whitespace), And<textAllWhitespace(suffix, whitespace),
+            value.units == listAppend(prefix, listAppend(String.units(textTrimWith(value, whitespace)), suffix))>> }> }> by proof {
+    @destruct(textTrimEndDecompose(value.units, whitespace), Exists(suffix, And(rightWhite, rightPath)))
+    @destruct(textTrimStartDecompose(textTrimEndUnits(value.units, whitespace), whitespace), Exists(prefix, And(leftWhite, leftPath)))
+    @have(path, value.units == listAppend(prefix, listAppend(textTrimWith(value, whitespace).units, suffix))) {
+        @exact(eqTrans(value.units, listAppend(textTrimEndUnits(value.units, whitespace), suffix),
+            listAppend(prefix, listAppend(textTrimWith(value, whitespace).units, suffix)), rightPath,
+            eqTrans(listAppend(textTrimEndUnits(value.units, whitespace), suffix),
+                listAppend(listAppend(prefix, textTrimWith(value, whitespace).units), suffix),
+                listAppend(prefix, listAppend(textTrimWith(value, whitespace).units, suffix)),
+                congrArg({ units: List<Char> -> listAppend(units, suffix) }, textTrimEndUnits(value.units, whitespace),
+                    listAppend(prefix, textTrimWith(value, whitespace).units), leftPath),
+                listAppendAssoc(prefix, textTrimWith(value, whitespace).units, suffix))))
+    }
+    @exact(Exists(prefix, Exists(suffix, And(leftWhite, And(rightWhite, path)))))
+}

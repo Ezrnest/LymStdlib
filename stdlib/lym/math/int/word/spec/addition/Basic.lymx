@@ -1,0 +1,124 @@
+package lym.math.int.word.spec.addition
+
+import lym.collections.vector.*
+
+import lym.collections.*
+import lym.core.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.nat.*
+import lym.core.Nat.Succ
+
+private theorem wordRestoreHighest(width: Nat): (bits: Vec<Bool, Succ(width)>) ->
+    wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)) == bits by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits)
+            when (bits) { case Vec.cons(k, bit, rest) => when (rest) { case Vec.nil => @exact(refl) } }
+        }
+        case Succ(tailWidth) with ih => {
+            @intro(bits)
+            @have(sameLast, vecLast(bits) == vecLast(vecTail(bits))) {
+                @rewriteBack(vecConsHeadTail(bits))
+                @exact(vecLastCons(vecHead(bits), vecTail(bits)))
+            }
+            @rewrite(sameLast)
+            @have(putBack, wordAppendBit(Succ(tailWidth), wordDropHighest(Succ(tailWidth), bits), vecLast(vecTail(bits))) ==
+                Vec.cons<Bool, Succ(tailWidth)>(vecHead(bits), wordAppendBit(tailWidth, wordDropHighest(tailWidth, vecTail(bits)), vecLast(vecTail(bits))))) {
+                @exact(refl)
+            }
+            @rewrite(putBack)
+            @rewrite(ih(vecTail(bits)))
+            @exact(vecConsHeadTail(bits))
+        }
+    }
+}
+
+private theorem wordExtendAfterNarrowOneAppend<width: Nat>(bits: Vec<Bool, width>, lowSign: Bool, highSign: Bool, kept: SignedWord<width>):
+    wordNarrowOne<width>(SignedWord<Succ(width)>(wordAppendBit(width, bits, lowSign), highSign)) == Result.ok<SignedWord<width>, WordRangeFailure>(kept) ->
+    wordSignExtend(kept) == SignedWord<Succ(width)>(wordAppendBit(width, bits, lowSign), highSign) by proof {
+    @rewrite(wordLastAppend(width, bits, lowSign))
+    @rewrite(wordDropHighestAppend(width, bits, lowSign))
+    when (lowSign) {
+        case false => when (highSign) {
+            case false => {
+                @intro(fits)
+                @have(same, SignedWord<width>(bits, false) == kept) {
+                    @exact(congrArg({ outcome: Result<SignedWord<width>, WordRangeFailure> -> Result.getOrElse(outcome, { _: WordRangeFailure -> kept }) },
+                        Result.ok<SignedWord<width>, WordRangeFailure>(SignedWord<width>(bits, false)), Result.ok<SignedWord<width>, WordRangeFailure>(kept), fits))
+                }
+                @rewriteBack(same) @exact(refl)
+            }
+            case true => { @intro(impossible) when (impossible) {} }
+        }
+        case true => when (highSign) {
+            case false => { @intro(impossible) when (impossible) {} }
+            case true => {
+                @intro(fits)
+                @have(same, SignedWord<width>(bits, true) == kept) {
+                    @exact(congrArg({ outcome: Result<SignedWord<width>, WordRangeFailure> -> Result.getOrElse(outcome, { _: WordRangeFailure -> kept }) },
+                        Result.ok<SignedWord<width>, WordRangeFailure>(SignedWord<width>(bits, true)), Result.ok<SignedWord<width>, WordRangeFailure>(kept), fits))
+                }
+                @rewriteBack(same) @exact(refl)
+            }
+        }
+    }
+}
+
+private theorem wordExtendAfterNarrowOne<width: Nat>(source: SignedWord<Succ(width)>, kept: SignedWord<width>):
+    wordNarrowOne<width>(source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept) -> wordSignExtend(kept) == source by proof {
+    when (source) {
+        case SignedWord(bits, sign) => {
+            @intro(fits)
+            @have(restored, SignedWord<Succ(width)>(wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)), sign) ==
+                SignedWord<Succ(width)>(bits, sign)) {
+                @exact(congrArg<Vec<Bool, Succ(width)>, SignedWord<Succ(width)>>(
+                    { data: Vec<Bool, Succ(width)> -> SignedWord<Succ(width)>(data, sign) },
+                    wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)), bits, wordRestoreHighest(width, bits)))
+            }
+            @have(appendFits, wordNarrowOne<width>(SignedWord<Succ(width)>(wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)), sign)) ==
+                Result.ok<SignedWord<width>, WordRangeFailure>(kept)) {
+                @exact(eqTrans(wordNarrowOne<width>(SignedWord<Succ(width)>(wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)), sign)),
+                    wordNarrowOne<width>(SignedWord<Succ(width)>(bits, sign)), Result.ok<SignedWord<width>, WordRangeFailure>(kept),
+                    congrArg<SignedWord<Succ(width)>, Result<SignedWord<width>, WordRangeFailure>>(wordNarrowOne<width>,
+                        SignedWord<Succ(width)>(wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)), sign),
+                        SignedWord<Succ(width)>(bits, sign), restored), fits))
+            }
+            @exact(eqTrans(wordSignExtend(kept), SignedWord<Succ(width)>(wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)), sign),
+                SignedWord<Succ(width)>(bits, sign),
+                wordExtendAfterNarrowOneAppend(wordDropHighest(width, bits), vecLast(bits), sign, kept, appendFits), restored))
+        }
+    }
+}
+
+public theorem wordIntegerNarrowOne<width: Nat>(source: SignedWord<Succ(width)>, kept: SignedWord<width>,
+    narrowed: wordNarrowOne<width>(source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordInteger(kept) == wordInteger(source) by proof {
+    @exact(eqTrans(wordInteger(kept), wordInteger(wordSignExtend(kept)), wordInteger(source),
+        eqSym(wordInteger(wordSignExtend(kept)), wordInteger(kept), wordIntegerSignExtend(kept)),
+        congrArg<SignedWord<Succ(width)>, Int>({ word: SignedWord<Succ(width)> -> wordInteger(word) },
+            wordSignExtend(kept), source, wordExtendAfterNarrowOne(source, kept, narrowed))))
+}
+
+public theorem wordAddCheckedExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, kept: SignedWord<width>,
+    added: wordAddChecked(left, right) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordInteger(kept) == intAdd(wordInteger(left), wordInteger(right)) by proof {
+    @have(narrowed, wordNarrowOne<width>(wordAddWide(left, right)) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)) {
+        @exact(eqTrans(wordNarrowOne<width>(wordAddWide(left, right)), wordAddChecked(left, right),
+            Result.ok<SignedWord<width>, WordRangeFailure>(kept), wordAddCheckedSpec(left, right), added))
+    }
+    @exact(eqTrans(wordInteger(kept), wordInteger(wordAddWide(left, right)), intAdd(wordInteger(left), wordInteger(right)),
+        wordIntegerNarrowOne(wordAddWide(left, right), kept, narrowed), wordAddWideExact(left, right)))
+}
+
+public theorem wordSubCheckedExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, kept: SignedWord<width>,
+    subtracted: wordSubChecked(left, right) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordInteger(kept) == intSub(wordInteger(left), wordInteger(right)) by proof {
+    @have(narrowed, wordNarrowOne<width>(wordSubWide(left, right)) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)) {
+        @exact(eqTrans(wordNarrowOne<width>(wordSubWide(left, right)), wordSubChecked(left, right),
+            Result.ok<SignedWord<width>, WordRangeFailure>(kept), wordSubCheckedSpec(left, right), subtracted))
+    }
+    @exact(eqTrans(wordInteger(kept), wordInteger(wordSubWide(left, right)), intSub(wordInteger(left), wordInteger(right)),
+        wordIntegerNarrowOne(wordSubWide(left, right), kept, narrowed), wordSubWideExact(left, right)))
+}

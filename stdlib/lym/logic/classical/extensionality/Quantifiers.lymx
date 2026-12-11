@@ -1,0 +1,36 @@
+package lym.logic.classical.extensionality
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.classical.*
+import lym.logic.extensionality.quantifiers.*
+
+// Classifying arbitrary propositions needs both excluded middle and propExt.
+public theorem Prop.exists_iff(P: Prop -> Prop): Iff<Exists<Prop, P>, Or<P(False), P(True)>> by proof {
+    @have(forward, Exists<Prop, P> -> Or<P(False), P(True)>) {
+        @intro(Exists(Q, property)) when (excludedMiddle(Q)) {
+            case Or.inl(q) => @exact(Or.inr<P(False), P(True)>(subst(P, Q, True, eq_true_intro(Q, q), property)))
+            case Or.inr(noQ) => @exact(Or.inl<P(False), P(True)>(subst(P, Q, False, eq_false_intro(Q, noQ), property)))
+        }
+    }
+    @have(backward, Or<P(False), P(True)> -> Exists<Prop, P>) {
+        @intro(either) when (either) {
+            case Or.inl(atFalse) => @exact(Exists(False, atFalse))
+            case Or.inr(atTrue) => @exact(Exists(True, atTrue))
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem Prop.forall_iff(P: Prop -> Prop): Iff<(Q: Prop) -> P(Q), And<P(False), P(True)>> by proof {
+    @have(forward, ((Q: Prop) -> P(Q)) -> And<P(False), P(True)>) {
+        @intro(all) @exact(And(all(False), all(True)))
+    }
+    @have(backward, And<P(False), P(True)> -> (Q: Prop) -> P(Q)) {
+        @intro(And(atFalse, atTrue)) @intro(Q) when (excludedMiddle(Q)) {
+            case Or.inl(q) => @exact(subst(P, True, Q, eqSym(Q, True, eq_true_intro(Q, q)), atTrue))
+            case Or.inr(noQ) => @exact(subst(P, False, Q, eqSym(Q, False, eq_false_intro(Q, noQ)), atFalse))
+        }
+    }
+    @exact(And(forward, backward))
+}

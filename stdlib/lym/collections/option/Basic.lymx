@@ -1,0 +1,57 @@
+package lym.collections.option
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+
+universe u, v, w
+
+public fun <A: Type u, B: Type v> Option<A>.flatMap(transform: A -> Option<B>): Option<B> = when (this) {
+    case Option.none => Option.none<B>
+    case Option.some(item) => transform(item)
+}
+
+public fun <A: Type u, B: Type v> Option<A>.fold(onNone: Unit -> B, onSome: A -> B): B #transparent = when (this) {
+    case Option.none => onNone(unit)
+    case Option.some(item) => onSome(item)
+}
+
+public theorem optionFlatMapNone<A: Type u, B: Type v>(transform: A -> Option<B>):
+    Option.flatMap(Option.none<A>, transform) == Option.none<B> by proof { @exact(refl) }
+
+public theorem optionFlatMapSome<A: Type u, B: Type v>(value: A, transform: A -> Option<B>):
+    Option.flatMap(Option.some<A>(value), transform) == transform(value) by proof { @exact(refl) }
+
+public theorem optionFlatMapIdentity<A: Type u>(value: Option<A>):
+    Option.flatMap(value, { item: A -> Option.some<A>(item) }) == value by proof {
+    when (value) {
+        case Option.none => @exact(refl)
+        case Option.some(item) => @exact(refl)
+    }
+}
+
+public theorem optionFlatMapAssociative<A: Type u, B: Type v, C: Type w>(value: Option<A>,
+    first: A -> Option<B>, second: B -> Option<C>):
+    Option.flatMap(Option.flatMap(value, first), second) ==
+        Option.flatMap(value, { item: A -> Option.flatMap(first(item), second) }) by proof {
+    when (value) {
+        case Option.none => @exact(refl)
+        case Option.some(item) => @exact(refl)
+    }
+}
+
+public theorem optionFoldNone<A: Type u, B: Type v>(onNone: Unit -> B, onSome: A -> B):
+    Option.fold(Option.none<A>, onNone, onSome) == onNone(unit) by proof { @exact(refl) }
+
+public theorem optionFoldSome<A: Type u, B: Type v>(value: A, onNone: Unit -> B, onSome: A -> B):
+    Option.fold(Option.some<A>(value), onNone, onSome) == onSome(value) by proof { @exact(refl) }
+
+public theorem optionFoldMap<A: Type u, B: Type v, C: Type w>(value: Option<A>, transform: A -> B,
+    onNone: Unit -> C, onSome: B -> C):
+    Option.fold(Option.map(value, transform), onNone, onSome) ==
+        Option.fold(value, onNone, { item: A -> onSome(transform(item)) }) by proof {
+    when (value) {
+        case Option.none => @exact(refl)
+        case Option.some(item) => @exact(refl)
+    }
+}

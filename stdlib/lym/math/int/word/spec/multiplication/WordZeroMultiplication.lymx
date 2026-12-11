@@ -1,0 +1,88 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.result.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordZeroIntegerFromCheck<width: Nat>(value: SignedWord<width>, check: wordIsZero(value) == true):
+    wordInteger(value) == Int.NonNeg(Zero) by proof {
+    @exact(eqTrans(wordInteger(value), wordInteger(wordZero(width)), Int.NonNeg(Zero),
+        congrArg({ word: SignedWord<width> -> wordInteger(word) }, value, wordZero(width), wordIsZeroSound(value, check)),
+        wordZeroInteger(width)))
+}
+
+public theorem wordCheckedOperandZeroProduct<width: Nat>(left: SignedWord<width>, right: SignedWord<width>,
+    check: boolOr(wordIsZero(left), wordIsZero(right)) == true):
+    intMul(wordInteger(left), wordInteger(right)) == Int.NonNeg(Zero) by proof {
+    @have(oneZero, Or<wordIsZero(left) == true, wordIsZero(right) == true>) {
+        @exact(andLeft(boolOr(wordIsZero(left), wordIsZero(right)) == true -> Or<wordIsZero(left) == true, wordIsZero(right) == true>,
+            Or<wordIsZero(left) == true, wordIsZero(right) == true> -> boolOr(wordIsZero(left), wordIsZero(right)) == true,
+            boolOrTrueIff(wordIsZero(left), wordIsZero(right)))(check))
+    }
+    when (oneZero) {
+        case Or.inl(leftZero) => {
+            @rewrite(wordZeroIntegerFromCheck(left, leftZero))
+            @exact(intMulZeroLeft(wordInteger(right)))
+        }
+        case Or.inr(rightZero) => {
+            @rewrite(wordZeroIntegerFromCheck(right, rightZero))
+            @exact(intMulZeroRight(wordInteger(left)))
+        }
+    }
+}
+
+private theorem wordResultIsCanonicalZero<output: Nat>(result: Result<SignedWord<output>, WordRangeFailure>):
+    wordResultExact(result, Int.NonNeg(Zero)) ->
+    result == Result.ok<SignedWord<output>, WordRangeFailure>(wordZero(output)) by proof {
+    when (result) {
+        case Result.err(error) => { @intro(impossible) when (impossible) {} }
+        case Result.ok(actual) => {
+            @intro(zero)
+            @exact(congrArg({ value: SignedWord<output> -> Result.ok<SignedWord<output>, WordRangeFailure>(value) },
+                actual, wordZero(output), wordIntegerZeroUnique(actual, zero)))
+        }
+    }
+}
+
+public theorem wordZeroProductSame<output: Nat>(guard: Bool, general: Unit -> Result<SignedWord<output>, WordRangeFailure>,
+    expected: Int, exactGeneral: wordResultExact(general(unit), expected)):
+    (guard == true -> expected == Int.NonNeg(Zero)) ->
+    wordMulZeroBranch(guard, general) == general(unit) by proof {
+    when (guard) {
+        case false => { @intro(checkedZero) @exact(refl) }
+        case true => {
+            @intro(checkedZero)
+            @have(interpretsZero, wordResultExact(general(unit), Int.NonNeg(Zero))) {
+                @exact(subst({ value: Int -> wordResultExact(general(unit), value) }, expected, Int.NonNeg(Zero),
+                    checkedZero(eqRefl(true)), exactGeneral))
+            }
+            @exact(eqSym(general(unit), Result.ok<SignedWord<output>, WordRangeFailure>(wordZero(output)),
+                wordResultIsCanonicalZero(general(unit), interpretsZero)))
+        }
+    }
+}
+
+public theorem wordMulWideSame<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordMulWide(left, right) == wordMulWideListCore(left, right) by proof {
+    @exact(wordZeroProductSame(boolOr(wordIsZero(left), wordIsZero(right)), { ignored: Unit -> wordMulWideListCore(left, right) },
+        intMul(wordInteger(left), wordInteger(right)), wordMulWideListCoreExact(left, right),
+        { checked: boolOr(wordIsZero(left), wordIsZero(right)) == true -> wordCheckedOperandZeroProduct(left, right, checked) }))
+}
+
+public theorem wordMulWideExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordResultExact(wordMulWide(left, right), intMul(wordInteger(left), wordInteger(right))) by proof {
+    @exact(subst({ result: Result<SignedWord<plus(width, Succ(width))>, WordRangeFailure> ->
+        wordResultExact(result, intMul(wordInteger(left), wordInteger(right))) },
+        wordMulWideListCore(left, right), wordMulWide(left, right),
+        eqSym(wordMulWide(left, right), wordMulWideListCore(left, right), wordMulWideSame(left, right)), wordMulWideListCoreExact(left, right)))
+}

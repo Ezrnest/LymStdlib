@@ -1,0 +1,13 @@
+package lym.math.int.word.range
+
+import lym.collections.resultSuccess
+import lym.math.int.word.*
+import lym.core.Nat.Succ
+
+public fun <width: Nat> wordIncrementInRange(value: SignedWord<Succ(width)>): SignedWord<Succ(width)>
+    #requires (inRange) { wordNonnegativeBelowMaximum(value) }
+= resultSuccess(wordAddChecked(value, wordPositiveOne(width)), wordIncrementFits(value, inRange))
+
+public fun <width: Nat> wordDecrementPositive(value: SignedWord<Succ(width)>): SignedWord<Succ(width)>
+    #requires (positive) { wordPositive(value) }
+= resultSuccess(wordSubChecked(value, wordPositiveOne(width)), wordDecrementPositiveFits(value, positive))

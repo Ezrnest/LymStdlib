@@ -1,0 +1,131 @@
+package lym.math.int.order
+
+import lym.math.int.difference.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.Bool.false_eq_true_eq_False
+import lym.math.int.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem intSubNaturals(left: Nat, right: Nat):
+    intSub(natToInt(left), natToInt(right)) == intFromDifference(left, right) by proof {
+    @have(raw, intSub(intFromDifference(left, Zero), intFromDifference(right, Zero)) == intFromDifference(left, right)) {
+        @rewrite(intSubDifferences(left, Zero, right, Zero))
+        @rewrite(plusZeroRight(left))
+        @exact(refl)
+    }
+    @exact(subst({ first: Int -> intSub(first, natToInt(right)) == intFromDifference(left, right) },
+        intFromDifference(left, Zero), natToInt(left), intDifferenceZeroRight(left),
+        subst({ second: Int -> intSub(intFromDifference(left, Zero), second) == intFromDifference(left, right) },
+            intFromDifference(right, Zero), natToInt(right), intDifferenceZeroRight(right), raw)))
+}
+
+private theorem natLeNext(value: Nat): natLe(value, Succ(value)) by proof {
+    @induct(value) {
+        case Zero => @exact(True.intro)
+        case Succ(previous) with ih => @exact(ih)
+    }
+}
+
+private theorem intLessOfLessNatNext(value: Int, upper: Nat):
+    intLess(value, natToInt(upper)) == true -> intLess(value, natToInt(Succ(upper))) == true by proof {
+    when (value) {
+        case Int.NegSucc(_) => { @intro(bound) @exact(refl) }
+        case Int.NonNeg(magnitude) => {
+            @intro(bound)
+            @exact(natLeBoolComplete(Succ(magnitude), Succ(upper),
+                natLeTransitive(Succ(magnitude), upper, Succ(upper),
+                    natLeBoolTrue(Succ(magnitude), upper, bound), natLeNext(upper))))
+        }
+    }
+}
+
+private theorem differenceFits(upper: Nat):
+    (lower: Nat) -> natLe(lower, upper) -> And<intLessEqual(intZero, intFromDifference(upper, lower)) == true,
+        intLess(intFromDifference(upper, lower), natToInt(Succ(upper))) == true> by proof {
+    @induct(upper) {
+        case Zero => {
+            @intro(lower)
+            when (lower) {
+                case Zero => { @intro(bound) @exact(And(eqRefl(true), eqRefl(true))) }
+                case Succ(previous) => { @intro(impossible) when (impossible) {} }
+            }
+        }
+        case Succ(previousUpper) with ih => {
+            @intro(lower)
+            when (lower) {
+                case Zero => {
+                    @intro(bound)
+                    @exact(And(eqRefl(true), natLeBoolComplete(Succ(Succ(previousUpper)), Succ(Succ(previousUpper)),
+                        natLeReflexive(Succ(Succ(previousUpper))))))
+                }
+                case Succ(previousLower) => {
+                    @intro(bound)
+                    @destruct(ih(previousLower, bound), And(nonnegative, strictlyBelow))
+                    @exact(And(nonnegative, intLessOfLessNatNext(intFromDifference(previousUpper, previousLower),
+                        Succ(previousUpper), strictlyBelow)))
+                }
+            }
+        }
+    }
+}
+
+private theorem reverseNaturalIndex(last: Nat, index: Nat):
+    intSub(intSub(natToInt(Succ(last)), 1), natToInt(index)) == intFromDifference(last, index) by proof {
+    @have(lastIndex, intSub(natToInt(Succ(last)), 1) == natToInt(last)) {
+        @exact(eqTrans(intSub(natToInt(Succ(last)), 1), intFromDifference(last, Zero), natToInt(last),
+            intSubNaturals(Succ(last), Succ(Zero)), intDifferenceZeroRight(last)))
+    }
+    @rewrite(lastIndex)
+    @exact(intSubNaturals(last, index))
+}
+
+private theorem reverseIndexBounds(index: Int, length: Int,
+    lower: intLessEqual(intZero, index) == true, upper: intLess(index, length) == true):
+    And<intLessEqual(intZero, intSub(intSub(length, 1), index)) == true,
+        intLess(intSub(intSub(length, 1), index), length) == true> by proof {
+    when (index) {
+        case Int.NegSucc(_) => {
+            @intro(lower) @intro(upper)
+            @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(lower)) }
+            when (impossible) {}
+        }
+        case Int.NonNeg(position) => when (length) {
+            case Int.NegSucc(_) => {
+                @intro(lower) @intro(upper)
+                @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(upper)) }
+                when (impossible) {}
+            }
+            case Int.NonNeg(count) => when (count) {
+                case Zero => {
+                    @intro(lower) @intro(upper)
+                    @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(upper)) }
+                    when (impossible) {}
+                }
+                case Succ(last) => {
+                    @intro(lower) @intro(upper)
+                    @have(bound, natLe(position, last)) { @exact(natLeBoolTrue(position, last, upper)) }
+                    @rewrite(reverseNaturalIndex(last, position))
+                    @exact(differenceFits(last, position, bound))
+                }
+            }
+        }
+    }
+}
+
+public theorem intReverseIndexLower(index: Int, length: Int,
+    lower: intLessEqual(intZero, index) == true, upper: intLess(index, length) == true):
+    intLessEqual(intZero, intSub(intSub(length, 1), index)) == true by proof {
+    @destruct(reverseIndexBounds(index, length, lower, upper), And(nonnegative, belowLength))
+    @exact(nonnegative)
+}
+
+public theorem intReverseIndexUpper(index: Int, length: Int,
+    lower: intLessEqual(intZero, index) == true, upper: intLess(index, length) == true):
+    intLess(intSub(intSub(length, 1), index), length) == true by proof {
+    @destruct(reverseIndexBounds(index, length, lower, upper), And(nonnegative, belowLength))
+    @exact(belowLength)
+}

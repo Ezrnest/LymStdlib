@@ -1,0 +1,148 @@
+package lym.math.nat.product
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.compare.*
+import lym.math.nat.division.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem natPositiveNotZero(value: Nat, positive: Lt<Zero, value>): Not<value == Zero> by proof {
+    @intro(isZero)
+    @exact(subst({ n: Nat -> Lt<Zero, n> }, value, Zero, isZero, positive))
+}
+
+public theorem natTimesPositive(left: Nat, right: Nat): Lt<Zero, left> -> Lt<Zero, right> -> Lt<Zero, times(left, right)> by proof {
+    when (left) {
+        case Zero => {
+            @intro(impossible) @intro(positive)
+            when (impossible) {}
+        }
+        case Succ(previousLeft) => {
+            when (right) {
+                case Zero => {
+                    @intro(positive) @intro(impossible)
+                    when (impossible) {}
+                }
+                case Succ(previousRight) => {
+                    @intro(positiveLeft) @intro(positiveRight)
+                    @exact(ltFromLeSucc(Zero, plus(previousRight, times(previousLeft, Succ(previousRight))),
+                        leZero(plus(previousRight, times(previousLeft, Succ(previousRight))))))
+                }
+            }
+        }
+    }
+}
+
+public theorem natTimesPositiveRight(left: Nat, right: Nat): Lt<Zero, times(left, right)> -> Lt<Zero, right> by proof {
+    when (right) {
+        case Zero => {
+            @intro(positive)
+            @have(impossible, False) {
+                @exact(natPositiveNotZero(times(left, Zero), positive, timesZeroRight(left)))
+            }
+            when (impossible) {}
+        }
+        case Succ(previous) => {
+            @intro(positive)
+            @exact(ltFromLeSucc(Zero, previous, leZero(previous)))
+        }
+    }
+}
+
+private theorem prefixAtMostSum(prefix: Nat, rest: Nat): natLe(prefix, plus(prefix, rest)) by proof {
+    @induct(prefix) {
+        case Zero => @exact(leZero(rest))
+        case Succ(previous) with ih => @exact(leSuccMono(previous, plus(previous, rest), ih))
+    }
+}
+
+private theorem positiveRestMakesSumLarger(prefix: Nat, rest: Nat): Lt<Zero, rest> -> Lt<prefix, plus(prefix, rest)> by proof {
+    when (rest) {
+        case Zero => {
+            @intro(impossible)
+            when (impossible) {}
+        }
+        case Succ(previous) => {
+            @intro(positive)
+            @rewrite(plusSuccRight(prefix, previous))
+            @exact(ltFromLeSucc(prefix, plus(prefix, previous), prefixAtMostSum(prefix, previous)))
+        }
+    }
+}
+
+private theorem oneAtMostIsPositive(value: Nat): natLe(Succ(Zero), value) -> Lt<Zero, value> by proof {
+    when (value) {
+        case Zero => { @intro(impossible) when (impossible) {} }
+        case Succ(previous) => { @intro(bound) @exact(ltFromLeSucc(Zero, previous, leZero(previous))) }
+    }
+}
+
+public theorem natTimesStrictlyAboveRight(left: Nat, right: Nat):
+    Lt<Succ(Zero), left> -> Lt<Zero, right> -> Lt<right, times(left, right)> by proof {
+    when (left) {
+        case Zero => {
+            @intro(impossible) @intro(positive)
+            when (impossible) {}
+        }
+        case Succ(previous) => {
+            @intro(aboveOne) @intro(positive)
+            @have(previousPositive, Lt<Zero, previous>) {
+                @exact(oneAtMostIsPositive(previous, aboveOne))
+            }
+            @exact(positiveRestMakesSumLarger(right, times(previous, right),
+                natTimesPositive(previous, right, previousPositive, positive)))
+        }
+    }
+}
+
+public theorem natTimesCancelPositiveLeft(factor: Nat, positive: Lt<Zero, factor>, left: Nat):
+    (right: Nat) -> times(factor, left) == times(factor, right) -> left == right by proof {
+    @induct(left) {
+        case Zero => {
+            @intro(right) when (right) {
+                case Zero => { @intro(same) @exact(refl) }
+                case Succ(previous) => {
+                    @intro(same)
+                    @have(productZero, times(factor, Succ(previous)) == Zero) {
+                        @rewriteBack(same) @exact(timesZeroRight(factor))
+                    }
+                    @have(impossible, False) {
+                        @exact(natPositiveNotZero(times(factor, Succ(previous)),
+                            natTimesPositive(factor, Succ(previous), positive, ltFromLeSucc(Zero, previous, leZero(previous))),
+                            productZero))
+                    }
+                    when (impossible) {}
+                }
+            }
+        }
+        case Succ(previousLeft) with ih => {
+            @intro(right) when (right) {
+                case Zero => {
+                    @intro(same)
+                    @have(productZero, times(factor, Succ(previousLeft)) == Zero) {
+                        @rewrite(same) @exact(timesZeroRight(factor))
+                    }
+                    @have(impossible, False) {
+                        @exact(natPositiveNotZero(times(factor, Succ(previousLeft)),
+                            natTimesPositive(factor, Succ(previousLeft), positive,
+                                ltFromLeSucc(Zero, previousLeft, leZero(previousLeft))), productZero))
+                    }
+                    when (impossible) {}
+                }
+                case Succ(previousRight) => {
+                    @intro(same)
+                    @have(sums, plus(factor, times(factor, previousLeft)) == plus(factor, times(factor, previousRight))) {
+                        @rewriteBack(timesSuccRight(factor, previousLeft))
+                        @rewriteBack(timesSuccRight(factor, previousRight))
+                        @exact(same)
+                    }
+                    @exact(congrArg({ n: Nat -> Succ(n) }, previousLeft, previousRight,
+                        ih(previousRight, plusCancelPrefix(factor, times(factor, previousLeft), times(factor, previousRight), sums))))
+                }
+            }
+        }
+    }
+}

@@ -1,0 +1,111 @@
+package lym.collections.search.unique
+
+import lym.collections.search.*
+import lym.logic.uniqueness.*
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+
+universe u
+
+public theorem listFindOfUnique<A: Type u>(xs: List<A>, predicate: A -> Bool,
+    unique: ExistsUnique<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>,
+    value: A, member: listMember(xs, value), accepted: predicate(value) == true):
+    listFind(xs, predicate) == Option.some<A>(value) by proof {
+    @destruct(listFindComplete(xs, predicate, value, member, accepted), Exists(found, result))
+    @have(same, found == value) {
+        @exact(ExistsUnique.unique({ item: A -> And<listMember(xs, item), predicate(item) == true> },
+            unique, found, value, listFindSound(xs, predicate, found, result), And(member, accepted)))
+    }
+    @exact(eqTrans(listFind(xs, predicate), Option.some<A>(found), Option.some<A>(value), result,
+        congrArg({ item: A -> Option.some<A>(item) }, found, value, same)))
+}
+
+public theorem listFindUniqueIff<A: Type u>(xs: List<A>, predicate: A -> Bool,
+    unique: ExistsUnique<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>, value: A):
+    Iff<listFind(xs, predicate) == Option.some<A>(value), And<listMember(xs, value), predicate(value) == true>> by proof {
+    @have(backward, And<listMember(xs, value), predicate(value) == true> -> listFind(xs, predicate) == Option.some<A>(value)) {
+        @intro(And(member, accepted)) @exact(listFindOfUnique(xs, predicate, unique, value, member, accepted))
+    }
+    @exact(And({ result: listFind(xs, predicate) == Option.some<A>(value) -> listFindSound(xs, predicate, value, result) }, backward))
+}
+
+public theorem listFindUniqueResult<A: Type u>(xs: List<A>, predicate: A -> Bool,
+    unique: ExistsUnique<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>):
+    ExistsUnique<A, { item: A -> listFind(xs, predicate) == Option.some<A>(item) }> by proof {
+    @destruct(ExistsUnique.exists({ item: A -> And<listMember(xs, item), predicate(item) == true> }, unique), Exists(value, And(member, accepted)))
+    @have(only, (other: A) -> listFind(xs, predicate) == Option.some<A>(other) -> other == value) {
+        @intro(other) @intro(result)
+        @exact(ExistsUnique.unique({ item: A -> And<listMember(xs, item), predicate(item) == true> },
+            unique, other, value, listFindSound(xs, predicate, other, result), And(member, accepted)))
+    }
+    @exact(ExistsUnique.intro({ item: A -> listFind(xs, predicate) == Option.some<A>(item) },
+        value, listFindOfUnique(xs, predicate, unique, value, member, accepted), only))
+}
+
+public theorem listFindOfUniqueProperty<A: Type u>(xs: List<A>, predicate: A -> Bool, P: A -> Prop,
+    reflects: (item: A) -> Iff<predicate(item) == true, P(item)>,
+    unique: ExistsUnique<A, { item: A -> And<listMember(xs, item), P(item)> }>,
+    value: A, member: listMember(xs, value), property: P(value)):
+    listFind(xs, predicate) == Option.some<A>(value) by proof {
+    @have(same, (item: A) -> Iff<And<listMember(xs, item), P(item)>, And<listMember(xs, item), predicate(item) == true>>) {
+        @intro(item)
+        @destruct(reflects(item), And(toP, fromP))
+        @have(forward, And<listMember(xs, item), P(item)> -> And<listMember(xs, item), predicate(item) == true>) {
+            @intro(And(inList, h)) @exact(And(inList, fromP(h)))
+        }
+        @have(backward, And<listMember(xs, item), predicate(item) == true> -> And<listMember(xs, item), P(item)>) {
+            @intro(And(inList, h)) @exact(And(inList, toP(h)))
+        }
+        @exact(And(forward, backward))
+    }
+    @destruct(existsUnique_congr({ item: A -> And<listMember(xs, item), P(item)> },
+        { item: A -> And<listMember(xs, item), predicate(item) == true> }, same), And(toBool, fromBool))
+    @destruct(reflects(value), And(toProperty, fromProperty))
+    @exact(listFindOfUnique(xs, predicate, toBool(unique), value, member, fromProperty(property)))
+}
+
+public theorem listFindEqualIff<A: Type u>(xs: List<A>, target: A, predicate: A -> Bool,
+    reflects: (item: A) -> Iff<predicate(item) == true, item == target>):
+    Iff<listFind(xs, predicate) == Option.some<A>(target), listMember(xs, target)> by proof {
+    @have(forward, listFind(xs, predicate) == Option.some<A>(target) -> listMember(xs, target)) {
+        @intro(result) @destruct(listFindSound(xs, predicate, target, result), And(member, accepted)) @exact(member)
+    }
+    @have(backward, listMember(xs, target) -> listFind(xs, predicate) == Option.some<A>(target)) {
+        @intro(member)
+        @destruct(reflects(target), And(toEq, fromEq))
+        @have(unique, ExistsUnique<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>) {
+            @have(only, (other: A) -> And<listMember(xs, other), predicate(other) == true> -> other == target) {
+                @intro(other) @intro(And(otherMember, accepted))
+                @destruct(reflects(other), And(toTarget, fromTarget)) @exact(toTarget(accepted))
+            }
+            @exact(ExistsUnique.intro({ item: A -> And<listMember(xs, item), predicate(item) == true> },
+                target, And(member, fromEq(eqRefl(target))), only))
+        }
+        @exact(listFindOfUnique(xs, predicate, unique, target, member, fromEq(eqRefl(target))))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem listFindEqualNoneIff<A: Type u>(xs: List<A>, target: A, predicate: A -> Bool,
+    reflects: (item: A) -> Iff<predicate(item) == true, item == target>):
+    Iff<listFind(xs, predicate) == Option.none<A>, Not<listMember(xs, target)>> by proof {
+    @destruct(listFindNoneIffNoMatch(xs, predicate), And(fromNone, toNone))
+    @destruct(reflects(target), And(toEq, fromEq))
+    @have(forward, listFind(xs, predicate) == Option.none<A> -> Not<listMember(xs, target)>) {
+        @intro(none) @intro(member)
+        @exact(fromNone(none, Exists(target, And(member, fromEq(eqRefl(target))))))
+    }
+    @have(backward, Not<listMember(xs, target)> -> listFind(xs, predicate) == Option.none<A>) {
+        @intro(missing)
+        @have(noMatch, Not<Exists<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>>) {
+            @intro(Exists(item, And(member, accepted)))
+            @destruct(reflects(item), And(toTarget, fromTarget))
+            @have(targetMember, listMember(xs, target)) { @rewriteBack(toTarget(accepted)) @exact(member) }
+            @exact(missing(targetMember))
+        }
+        @exact(toNone(noMatch))
+    }
+    @exact(And(forward, backward))
+}

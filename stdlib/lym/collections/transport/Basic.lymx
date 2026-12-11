@@ -1,0 +1,31 @@
+package lym.collections.transport
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+
+universe u, v
+
+public fun <A: Type u, n: Nat, m: Nat> vecReindex(path: n == m, xs: Vec<A, n>): Vec<A, m> =
+    transport({ length: Nat -> Vec<A, length> }, n, m, path, xs)
+
+public theorem vecReindexRefl<A: Type u, n: Nat>(xs: Vec<A, n>): vecReindex(eqRefl(n), xs) == xs by proof {
+    @exact(refl)
+}
+
+public theorem vecReindexSymm<A: Type u, n: Nat, m: Nat>(path: n == m, xs: Vec<A, n>):
+    vecReindex(eqSym(n, m, path), vecReindex(path, xs)) == xs by proof {
+    @exact(transportSymm({ length: Nat -> Vec<A, length> }, n, m, path, xs))
+}
+
+public theorem vecReindexTrans<A: Type u, n: Nat, m: Nat, k: Nat>(first: n == m, second: m == k, xs: Vec<A, n>):
+    vecReindex(second, vecReindex(first, xs)) == vecReindex(eqTrans(n, m, k, first, second), xs) by proof {
+    @exact(transportTrans({ length: Nat -> Vec<A, length> }, n, m, k, first, second, xs))
+}
+
+public theorem vecReindexMap<A: Type u, B: Type v, n: Nat, m: Nat>(path: n == m, xs: Vec<A, n>, f: A -> B):
+    vecMap(vecReindex(path, xs), f) == vecReindex(path, vecMap(xs, f)) by proof {
+    @exact(transportMap({ length: Nat -> Vec<A, length> }, { length: Nat -> Vec<B, length> },
+        { length: Nat -> { values: Vec<A, length> -> vecMap(values, f) } }, n, m, path, xs))
+}

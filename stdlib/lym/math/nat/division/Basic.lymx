@@ -1,0 +1,48 @@
+package lym.math.nat.division
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem natNonzeroPositive(value: Nat): Not<value == Zero> -> Lt<Zero, value> by proof {
+    when (value) {
+        case Zero => { @intro(nonzero) when (nonzero(eqRefl(Zero))) {} }
+        case Succ(previous) => {
+            @intro(nonzero)
+            @exact(ltFromLeSucc(Zero, previous, leZero(previous)))
+        }
+    }
+}
+
+public theorem natSubLt(left: Nat):
+    (right: Nat) -> Lt<Zero, right> -> natLe(right, left) -> Lt<minus(left, right), left> by proof {
+    @intro(right) when (right) {
+        case Zero => {
+            @intro(positive) @intro(bound)
+            when (positive) {}
+        }
+        case Succ(previousRight) => {
+            when (left) {
+                case Zero => { @intro(positive) @intro(impossible) when (impossible) {} }
+                case Succ(previousLeft) => {
+                    @intro(positive) @intro(bound)
+                    @exact(ltFromLeSucc(minus(previousLeft, previousRight), previousLeft, natMinusLe(previousLeft, previousRight)))
+                }
+            }
+        }
+    }
+}
+
+public theorem natDivRemSubStep(dividend: Nat, divisor: Nat, quotient: Nat, remainder: Nat,
+    split: dividend == plus(times(divisor, quotient), remainder), bound: natLe(divisor, remainder)):
+    dividend == plus(times(divisor, Succ(quotient)), minus(remainder, divisor)) by proof {
+    @rewrite(split)
+    @rewrite(timesSuccRight(divisor, quotient))
+    @rewrite(plusComm(divisor, times(divisor, quotient)))
+    @rewrite(plusAssoc(times(divisor, quotient), divisor, minus(remainder, divisor)))
+    @rewrite(natAddMinusCancelLeft(divisor, remainder, bound))
+    @exact(refl)
+}

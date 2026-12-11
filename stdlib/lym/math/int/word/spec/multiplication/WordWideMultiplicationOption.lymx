@@ -1,0 +1,41 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.product.*
+import lym.math.int.word.bits.*
+import lym.math.int.word.bits.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.result.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+public theorem wordEncodeOptionExact<width: Nat>(padding: Option<Vec<Bool, Succ(width)>>, negative: Bool, magnitude: Nat,
+    fits: natLe(Succ(magnitude), wordWeight(width))):
+    wordUnsignedOptionExact(padding, magnitude) ->
+    wordResultExact(wordEncodeProduct(padding, negative), intSignedMagnitude(negative, magnitude)) by proof {
+    when (padding) {
+        case Option.none => { @intro(impossible) when (impossible) {} }
+        case Option.some(bits) => {
+            @intro(exact)
+            @exact(wordEncodedBitsExact(bits, negative, magnitude, exact, fits))
+        }
+    }
+}
+
+public theorem wordListPaddedMagnitudeExact<output: Nat>(digits: List<Bool>, sign: Bool, magnitude: Nat,
+    exactMagnitude: wordListValue(digits) == magnitude, fits: natLe(Succ(magnitude), wordWeight(output))):
+    wordResultExact(wordEncodeProduct(wordPadBits(Succ(output), digits), sign), intSignedMagnitude(sign, magnitude)) by proof {
+    @have(wider, natLe(Succ(magnitude), wordWeight(Succ(output)))) {
+        @exact(natLeTransitive(Succ(magnitude), wordWeight(output), wordWeight(Succ(output)), fits,
+            natLePlusPrefix(wordWeight(output), wordWeight(output))))
+    }
+    @have(exactBits, wordUnsignedOptionExact(wordPadBits(Succ(output), digits), magnitude)) {
+        @exact(wordPadBitsExact(Succ(output), digits, magnitude, exactMagnitude, wider))
+    }
+    @exact(wordEncodeOptionExact(wordPadBits(Succ(output), digits), sign, magnitude, fits, exactBits))
+}

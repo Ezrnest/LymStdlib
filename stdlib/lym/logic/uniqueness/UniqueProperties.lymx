@@ -1,0 +1,95 @@
+package lym.logic.uniqueness
+
+import lym.logic.*
+import lym.core.*
+
+universe u, v
+
+public theorem existsUnique_iff_exists<A: Sort u>(single: Subsingleton<A>, P: A -> Prop):
+    Iff<ExistsUnique<A, P>, Exists<A, P>> by proof {
+    @have(backward, Exists<A, P> -> ExistsUnique<A, P>) {
+        @intro(Exists(value, property))
+        @exact(ExistsUnique.intro(P, value, property, { other: A, h: P(other) -> single(other, value) }))
+    }
+    @exact(And({ h: ExistsUnique<A, P> -> ExistsUnique.exists(P, h) }, backward))
+}
+
+public theorem existsUnique_const<A: Sort u>(inhabited: Nonempty<A>, single: Subsingleton<A>, P: Prop):
+    Iff<ExistsUnique<A, { x: A -> P }>, P> by proof {
+    @have(forward, ExistsUnique<A, { x: A -> P }> -> P) {
+        @intro(Exists(value, And(property, unique))) @exact(property)
+    }
+    @have(backward, P -> ExistsUnique<A, { x: A -> P }>) {
+        @intro(property)
+        @destruct(inhabited, Nonempty(value))
+        @exact(ExistsUnique.intro({ x: A -> P }, value, property, { other: A, h: P -> single(other, value) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem existsUnique_prop(P: Prop, Q: Prop): Iff<ExistsUnique<P, { p: P -> Q }>, And<P, Q>> by proof {
+    @have(forward, ExistsUnique<P, { p: P -> Q }> -> And<P, Q>) {
+        @intro(Exists(p, And(q, unique))) @exact(And(p, q))
+    }
+    @have(backward, And<P, Q> -> ExistsUnique<P, { p: P -> Q }>) {
+        @intro(And(p, q))
+        @exact(ExistsUnique.intro({ h: P -> Q }, p, q, { other: P, h: Q -> proofIrrelevance(other, p) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem existsUnique_prop_of_true(P: Prop, Q: P -> Prop, proof: P):
+    Iff<ExistsUnique<P, Q>, Q(proof)> by proof {
+    @have(forward, ExistsUnique<P, Q> -> Q(proof)) {
+        @intro(Exists(other, And(property, unique))) @exact(property)
+    }
+    @have(backward, Q(proof) -> ExistsUnique<P, Q>) {
+        @intro(property)
+        @exact(ExistsUnique.intro(Q, proof, property, { other: P, h: Q(other) -> proofIrrelevance(other, proof) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem ExistsUnique.elim₂<A: Sort u>(B: A -> Sort v, single: (x: A) -> Subsingleton<B(x)>,
+    P: (x: A) -> B(x) -> Prop, Q: Prop, witness: ExistsUnique<A, { x: A -> ExistsUnique<B(x), { b: B(x) -> P(x, b) }> }>,
+    each: (x: A) -> (b: B(x)) -> P(x, b) -> ((y: A) -> (c: B(y)) -> P(y, c) -> y == x) -> Q): Q by proof {
+    @destruct(witness, Exists(x, And(Exists(b, And(property, uniqueB)), uniqueA)))
+    @have(unique, (y: A) -> (c: B(y)) -> P(y, c) -> y == x) {
+        @intro(y) @intro(c) @intro(h)
+        @exact(uniqueA(y, ExistsUnique.intro({ d: B(y) -> P(y, d) }, c, h, { d: B(y), hd: P(y, d) -> single(y, d, c) })))
+    }
+    @exact(each(x, b, property, unique))
+}
+
+public theorem ExistsUnique.intro₂<A: Sort u>(B: A -> Sort v, single: (x: A) -> Subsingleton<B(x)>,
+    P: (x: A) -> B(x) -> Prop, value: A, b: B(value), property: P(value, b),
+    unique: (other: A) -> (c: B(other)) -> P(other, c) -> other == value):
+    ExistsUnique<A, { x: A -> ExistsUnique<B(x), { c: B(x) -> P(x, c) }> }> by proof {
+    @have(inner, ExistsUnique<B(value), { c: B(value) -> P(value, c) }>) {
+        @exact(ExistsUnique.intro({ c: B(value) -> P(value, c) }, b, property, { c: B(value), h: P(value, c) -> single(value, c, b) }))
+    }
+    @have(outerUnique, (other: A) -> ExistsUnique<B(other), { c: B(other) -> P(other, c) }> -> other == value) {
+        @intro(other) @intro(Exists(c, And(h, uniqueC))) @exact(unique(other, c, h))
+    }
+    @exact(ExistsUnique.intro({ x: A -> ExistsUnique<B(x), { c: B(x) -> P(x, c) }> }, value, inner, outerUnique))
+}
+
+public theorem ExistsUnique.exists₂<A: Sort u>(B: A -> Sort v, P: (x: A) -> B(x) -> Prop,
+    witness: ExistsUnique<A, { x: A -> ExistsUnique<B(x), { b: B(x) -> P(x, b) }> }>):
+    Exists<A, { x: A -> Exists<B(x), { b: B(x) -> P(x, b) }> }> by proof {
+    @destruct(witness, Exists(x, And(Exists(b, And(property, uniqueB)), uniqueA)))
+    @exact(Exists(x, Exists(b, property)))
+}
+
+public theorem ExistsUnique.unique₂<A: Sort u>(B: A -> Sort v, single: (x: A) -> Subsingleton<B(x)>,
+    P: (x: A) -> B(x) -> Prop, witness: ExistsUnique<A, { x: A -> ExistsUnique<B(x), { b: B(x) -> P(x, b) }> }>,
+    left: A, leftB: B(left), leftProperty: P(left, leftB), right: A, rightB: B(right), rightProperty: P(right, rightB)):
+    left == right by proof {
+    @have(leftUnique, ExistsUnique<B(left), { b: B(left) -> P(left, b) }>) {
+        @exact(ExistsUnique.intro({ b: B(left) -> P(left, b) }, leftB, leftProperty, { b: B(left), h: P(left, b) -> single(left, b, leftB) }))
+    }
+    @have(rightUnique, ExistsUnique<B(right), { b: B(right) -> P(right, b) }>) {
+        @exact(ExistsUnique.intro({ b: B(right) -> P(right, b) }, rightB, rightProperty, { b: B(right), h: P(right, b) -> single(right, b, rightB) }))
+    }
+    @exact(ExistsUnique.unique({ x: A -> ExistsUnique<B(x), { b: B(x) -> P(x, b) }> }, witness, left, right, leftUnique, rightUnique))
+}

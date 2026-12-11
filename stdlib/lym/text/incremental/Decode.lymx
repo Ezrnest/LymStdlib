@@ -1,0 +1,203 @@
+package lym.text.incremental
+
+import lym.collections.reverse.*
+import lym.collections.*
+import lym.collections.List.map
+import lym.core.*
+import lym.math.nat.order.natLeBool
+import lym.text.*
+import lym.math.nat.*
+import lym.math.nat.compare.natEqual
+import lym.math.nat.divrem.natDivRemSuccValues
+public import lym.core.UInt8
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public inductive class TextDecodeError: Type {
+    case invalidUtf8Byte(offset: Nat): TextDecodeError
+    case incompleteUtf8(offset: Nat): TextDecodeError
+    case invalidUtf16Unit(offset: Nat): TextDecodeError
+}
+
+private fun <Item: Type, State: Type> feed(items: List<Item>, state: Result<State, TextDecodeError>,
+    advance: State -> Item -> Result<State, TextDecodeError>): Result<State, TextDecodeError> = when (items) {
+    case List.nil => state
+    case List.cons(head, tail) => when (state) {
+        case Result.ok(current) => feed(tail, advance(current, head), advance)
+        case Result.err(error) => Result.err<State, TextDecodeError>(error)
+    }
+}
+
+private fun <Item: Type, State: Type> feedChunks(chunks: List<List<Item>>, state: Result<State, TextDecodeError>,
+    advance: State -> Item -> Result<State, TextDecodeError>): Result<State, TextDecodeError> = when (chunks) {
+    case List.nil => state
+    case List.cons(chunk, rest) => feedChunks(rest, feed(chunk, state, advance), advance)
+}
+
+private theorem feedError<Item: Type, State: Type>(items: List<Item>, error: TextDecodeError,
+    advance: State -> Item -> Result<State, TextDecodeError>):
+    feed(items, Result.err<State, TextDecodeError>(error), advance) == Result.err<State, TextDecodeError>(error) by proof {
+    when (items) { case List.nil => @exact(refl) case List.cons(head, tail) => @exact(refl) }
+}
+
+private theorem feedAppend<Item: Type, State: Type>(left: List<Item>):
+    (right: List<Item>) -> (state: Result<State, TextDecodeError>) -> (advance: State -> Item -> Result<State, TextDecodeError>) ->
+    feed(listAppend(left, right), state, advance) == feed(right, feed(left, state, advance), advance) by proof {
+    @induct(left) {
+        case List.nil => { @intro(right) @intro(state) @intro(advance) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(right) @intro(state) @intro(advance)
+            when (state) {
+                case Result.ok(current) => @exact(ih(right, advance(current, head), advance))
+                case Result.err(error) =>
+                    @exact(eqSym(feed(right, Result.err<State, TextDecodeError>(error), advance),
+                        Result.err<State, TextDecodeError>(error), feedError(right, error, advance)))
+            }
+        }
+    }
+}
+
+private fun <Item: Type> flattenChunks(chunks: List<List<Item>>): List<Item> = when (chunks) {
+    case List.nil => []
+    case List.cons(chunk, rest) => listAppend(chunk, flattenChunks(rest))
+}
+
+private theorem feedPartition<Item: Type, State: Type>(chunks: List<List<Item>>):
+    (state: Result<State, TextDecodeError>) -> (advance: State -> Item -> Result<State, TextDecodeError>) ->
+    feed(flattenChunks(chunks), state, advance) == feedChunks(chunks, state, advance) by proof {
+    @induct(chunks) {
+        case List.nil => { @intro(state) @intro(advance) @exact(refl) }
+        case List.cons(chunk, rest) with ih => {
+            @intro(state)
+            @intro(advance)
+            @exact(eqTrans(
+                feed(listAppend(chunk, flattenChunks(rest)), state, advance),
+                feed(flattenChunks(rest), feed(chunk, state, advance), advance),
+                feedChunks(rest, feed(chunk, state, advance), advance),
+                feedAppend<Item, State>(chunk)(flattenChunks(rest), state, advance),
+                ih(feed(chunk, state, advance), advance)))
+        }
+    }
+}
+
+private inductive class Utf8Pending: Type {
+    case clear: Utf8Pending
+    case active(start: Nat, lower: Nat, upper: Nat, remaining: Nat, prefix: Nat): Utf8Pending
+}
+
+private inductive class Utf8Cursor(offset: Nat, pending: Utf8Pending, reverse: List<Char>): Type
+
+private val utf8Start: Result<Utf8Cursor, TextDecodeError> =
+    Result.ok<Utf8Cursor, TextDecodeError>(Utf8Cursor(Zero, Utf8Pending.clear, []))
+
+private fun acceptScalar(offset: Nat, reverse: List<Char>, scalar: Nat): Result<Utf8Cursor, TextDecodeError> {
+    val units = if (natLeBool(scalar, 65535)) {
+        List.cons<Char>(Char(uint16FromIntWrapping(Int.NonNeg(scalar))), reverse)
+    } else {
+        val surrogateParts = natDivRemSuccValues(minus(scalar, 65536), 1023)
+        val leading = Char(uint16FromIntWrapping(Int.NonNeg(plus(55296, Pair.first(surrogateParts)))))
+        val trailing = Char(uint16FromIntWrapping(Int.NonNeg(plus(56320, Pair.second(surrogateParts)))))
+        List.cons<Char>(trailing, List.cons<Char>(leading, reverse))
+    }
+    return Result.ok<Utf8Cursor, TextDecodeError>(Utf8Cursor(Succ(offset), Utf8Pending.clear, units))
+}
+
+private fun retainPrefix(offset: Nat, reverse: List<Char>, pending: Utf8Pending): Result<Utf8Cursor, TextDecodeError> =
+    Result.ok<Utf8Cursor, TextDecodeError>(Utf8Cursor(Succ(offset), pending, reverse))
+
+private fun invalidByte(offset: Nat): Result<Utf8Cursor, TextDecodeError> =
+    Result.err<Utf8Cursor, TextDecodeError>(TextDecodeError.invalidUtf8Byte(offset))
+
+// RFC 3629 constrains the leading byte and the range of its first continuation.
+private fun firstUtf8Byte(code: Nat, offset: Nat, reverse: List<Char>): Result<Utf8Cursor, TextDecodeError> =
+    if (natLeBool(code, 127)) acceptScalar(offset, reverse, code)
+    else if (natLeBool(code, 193)) invalidByte(offset)
+    else if (natLeBool(code, 223)) retainPrefix(offset, reverse,
+        Utf8Pending.active(offset, 128, 191, 0, minus(code, 192)))
+    else if (natLeBool(code, 239)) {
+        val lower: Nat = if (natEqual(code, 224)) 160 else 128
+        val upper: Nat = if (natEqual(code, 237)) 159 else 191
+        retainPrefix(offset, reverse, Utf8Pending.active(offset, lower, upper, 1, minus(code, 224)))
+    } else if (natLeBool(code, 244)) {
+        val lower: Nat = if (natEqual(code, 240)) 144 else 128
+        val upper: Nat = if (natEqual(code, 244)) 143 else 191
+        retainPrefix(offset, reverse, Utf8Pending.active(offset, lower, upper, 2, minus(code, 240)))
+    } else invalidByte(offset)
+
+private fun utf8Step(state: Utf8Cursor, byte: UInt8): Result<Utf8Cursor, TextDecodeError> {
+    val code = uint8ToNat(byte)
+    when (state) {
+        case Utf8Cursor(offset, pending, reverse) => when (pending) {
+            case Utf8Pending.clear => firstUtf8Byte(code, offset, reverse)
+            case Utf8Pending.active(start, lower, upper, remaining, prefix) =>
+                if (natLeBool(lower, code) && natLeBool(code, upper)) {
+                    val extended = plus(times(prefix, 64), minus(code, 128))
+                    when (remaining) {
+                        case Zero => acceptScalar(offset, reverse, extended)
+                        case Succ(rest) => retainPrefix(offset, reverse, Utf8Pending.active(start, 128, 191, rest, extended))
+                    }
+                } else invalidByte(offset)
+        }
+    }
+}
+
+private fun completeUtf8(outcome: Result<Utf8Cursor, TextDecodeError>): Result<String, TextDecodeError> = when (outcome) {
+    case Result.err(error) => Result.err<String, TextDecodeError>(error)
+    case Result.ok(Utf8Cursor(_, Utf8Pending.clear(), reverse)) =>
+        Result.ok<String, TextDecodeError>(String(listReverseTail(reverse)))
+    case Result.ok(Utf8Cursor(_, Utf8Pending.active(start, _, _, _, _), _)) =>
+        Result.err<String, TextDecodeError>(TextDecodeError.incompleteUtf8(start))
+}
+
+public fun decodeUtf8Chunks(chunks: List<List<UInt8>>): Result<String, TextDecodeError> =
+    completeUtf8(feedChunks(chunks, utf8Start, utf8Step))
+
+public fun decodeUtf8(bytes: List<UInt8>): Result<String, TextDecodeError> = completeUtf8(feed(bytes, utf8Start, utf8Step))
+
+public fun joinUtf8Chunks(chunks: List<List<UInt8>>): List<UInt8> = flattenChunks(chunks)
+
+public theorem decodeUtf8Partition(chunks: List<List<UInt8>>):
+    decodeUtf8(joinUtf8Chunks(chunks)) == decodeUtf8Chunks(chunks) by proof {
+    @exact(congrArg(completeUtf8, feed(flattenChunks(chunks), utf8Start, utf8Step),
+        feedChunks(chunks, utf8Start, utf8Step), feedPartition<UInt8, Utf8Cursor>(chunks)(utf8Start, utf8Step)))
+}
+
+private inductive class Surrogate: Type {
+    case ordinary: Surrogate
+    case high: Surrogate
+    case low: Surrogate
+}
+
+private fun surrogate(codeUnit: Char): Surrogate {
+    val code = uint16ToNat(codeUnit.codeUnit)
+    if (natLeBool(55296, code) && natLeBool(code, 57343)) {
+        if (natLeBool(code, 56319)) Surrogate.high else Surrogate.low
+    } else Surrogate.ordinary
+}
+
+private inductive class Utf16Cursor(offset: Nat, highAt: Option<Nat>, reverse: List<Char>): Type
+
+private fun utf16Step(state: Utf16Cursor, codeUnit: Char): Result<Utf16Cursor, TextDecodeError> = when (state) {
+    case Utf16Cursor(offset, highAt, reverse) => when (highAt) {
+        case Option.none => when (surrogate(codeUnit)) {
+            case Surrogate.low => Result.err<Utf16Cursor, TextDecodeError>(TextDecodeError.invalidUtf16Unit(offset))
+            case Surrogate.high => Result.ok<Utf16Cursor, TextDecodeError>(
+                Utf16Cursor(Succ(offset), Option.some<Nat>(offset), List.cons<Char>(codeUnit, reverse)))
+            case Surrogate.ordinary => Result.ok<Utf16Cursor, TextDecodeError>(
+                Utf16Cursor(Succ(offset), Option.none<Nat>, List.cons<Char>(codeUnit, reverse)))
+        }
+        case Option.some(start) => when (surrogate(codeUnit)) {
+            case Surrogate.low => Result.ok<Utf16Cursor, TextDecodeError>(
+                Utf16Cursor(Succ(offset), Option.none<Nat>, List.cons<Char>(codeUnit, reverse)))
+            case _ => Result.err<Utf16Cursor, TextDecodeError>(TextDecodeError.invalidUtf16Unit(start))
+        }
+    }
+}
+
+public fun validateUtf16Chunks(chunks: List<String>): Result<String, TextDecodeError> =
+    when (feedChunks(List.map(chunks, { chunk -> chunk.units }),
+        Result.ok<Utf16Cursor, TextDecodeError>(Utf16Cursor(Zero, Option.none<Nat>, [])), utf16Step)) {
+        case Result.err(error) => Result.err<String, TextDecodeError>(error)
+        case Result.ok(Utf16Cursor(_, Option.none(), reverse)) => Result.ok<String, TextDecodeError>(String(listReverseTail(reverse)))
+        case Result.ok(Utf16Cursor(_, Option.some(start), _)) => Result.err<String, TextDecodeError>(TextDecodeError.invalidUtf16Unit(start))
+    }

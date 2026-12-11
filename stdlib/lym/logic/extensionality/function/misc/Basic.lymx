@@ -1,0 +1,29 @@
+package lym.logic.extensionality.function.misc
+
+import lym.core.heq.*
+
+import lym.core.*
+import lym.logic.extensionality.function.*
+
+universe u, v
+
+// General heterogeneous congruence. The family and function premises are not weakened.
+public theorem dcongr_heq<A: Sort u, C: Sort u>(B: A -> Sort v, D: C -> Sort v,
+    f: (a: A) -> B(a), g: (c: C) -> D(c), a: A, c: C,
+    hargs: HEq<A, a, C, c>,
+    ht: (x: A) -> (y: C) -> HEq<A, x, C, y> -> B(x) == D(y),
+    hf: A == C -> HEq<A -> Sort v, B, C -> Sort v, D> ->
+        HEq<(x: A) -> B(x), f, (y: C) -> D(y), g>): HEq<B(a), f(a), D(c), g(c)> by proof {
+    when (hargs) { case HEq.refl => {
+        @intro(D) @intro(g) @intro(ht) @intro(hf)
+        @have(families, B == D) {
+            @exact(funExt<A, { x: A -> Sort v }>(B, D, { x: A -> ht(x, x, heqRefl(x)) }))
+        }
+        when (families) { case Eq.refl(family) => {
+            @intro(f) @intro(g) @intro(ht) @intro(hf)
+            @have(functions, f == g) { @exact(eqOfHEq(f, g, hf(eqRefl(A), heqRefl(family)))) }
+            @rewrite(functions)
+            @exact(heqRefl(g(a)))
+        } }
+    } }
+}

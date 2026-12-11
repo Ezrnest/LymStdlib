@@ -1,0 +1,30 @@
+package batchreader
+
+import lym.collections.*
+import lym.collections.listBoundsOfSize
+import lym.collections.listSize
+import lym.core.*
+import lym.math.int.*
+import lym.proof.plan.intindex.*
+
+public type SnapshotRead() = (cells: List<Nat>) -> (index: Int) -> intIndexInBounds(index, natToInt(listSize(cells))) ->
+    Subtype<Nat, { value: Nat -> listAtValue(cells, intPositivePart(index), value) }>
+
+public interface SnapshotReader {
+    public fun read(cells: List<Nat>, index: Int): Nat #total
+        #requires { intIndexInBounds(index, natToInt(listSize(cells))) }
+        #ensures { listAtValue(cells, intPositivePart(index), result) }
+}
+
+private theorem safeIndex(cells: List<Nat>, index: Int, bounded: intIndexInBounds(index, natToInt(listSize(cells)))):
+    listInBounds(cells, intPositivePart(index)) by proof {
+    @exact(listBoundsOfSize(cells, intPositivePart(index), intIndexNatBound(index, listSize(cells), bounded)))
+}
+
+public object ReadSnapshot: SnapshotReader {
+    public fun read(cells: List<Nat>, index: Int): Nat #total
+        #requires (bounded) { intIndexInBounds(index, natToInt(listSize(cells))) }
+        #ensures { listAtValue(cells, intPositivePart(index), result) }
+            by proof { @exact(listGetAt(cells, intPositivePart(index), safeIndex(cells, index, bounded))) }
+        = cells.get(Size(intPositivePart(index))) using (safeIndex(cells, index, bounded))
+}

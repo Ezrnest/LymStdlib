@@ -1,0 +1,153 @@
+package lym.collections.sort
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.core.Nat.Succ
+
+universe u
+
+// Adjacent swaps, congruence and transitivity preserve every occurrence.
+public inductive class ListPerm<A: Type u, left: List<A>, right: List<A>>: Prop {
+    case nil: ListPerm<A, List.nil<A>, List.nil<A>>
+    case keep(item: A, xs: List<A>, ys: List<A>, rest: ListPerm<A, xs, ys>):
+        ListPerm<A, List.cons<A>(item, xs), List.cons<A>(item, ys)>
+    case swap(first: A, second: A, rest: List<A>):
+        ListPerm<A, List.cons<A>(first, List.cons<A>(second, rest)), List.cons<A>(second, List.cons<A>(first, rest))>
+    case trans(xs: List<A>, ys: List<A>, zs: List<A>, first: ListPerm<A, xs, ys>, second: ListPerm<A, ys, zs>):
+        ListPerm<A, xs, zs>
+}
+
+public theorem listPermRefl<A: Type u>(xs: List<A>): ListPerm<A, xs, xs> by proof {
+    @induct(xs) {
+        case List.nil => @exact(ListPerm.nil<A>)
+        case List.cons(head, tail) with ih => @exact(ListPerm.keep.{u}<A>(head, tail, tail, ih))
+    }
+}
+
+public theorem listPermSymm<A: Type u>(xs: List<A>, ys: List<A>, permutation: ListPerm<A, xs, ys>): ListPerm<A, ys, xs> by proof {
+    @induct(permutation) {
+        case ListPerm.nil => @exact(ListPerm.nil<A>)
+        case ListPerm.keep(item, left, right, rest) with ih => @exact(ListPerm.keep.{u}<A>(item, right, left, ih))
+        case ListPerm.swap(first, second, rest) => @exact(ListPerm.swap.{u}<A>(second, first, rest))
+        case ListPerm.trans(left, middle, right, first, second) with ihFirst, ihSecond =>
+            @exact(ListPerm.trans.{u}<A>(right, middle, left, ihSecond, ihFirst))
+    }
+}
+
+public theorem listPermAppendLeft<A: Type u>(prefix: List<A>, xs: List<A>, ys: List<A>, permutation: ListPerm<A, xs, ys>):
+    ListPerm<A, listAppend(prefix, xs), listAppend(prefix, ys)> by proof {
+    @induct(prefix) {
+        case List.nil => @exact(permutation)
+        case List.cons(head, tail) with ih =>
+            @exact(ListPerm.keep.{u}<A>(head, listAppend(tail, xs), listAppend(tail, ys), ih))
+    }
+}
+
+public theorem listPermAppendRight<A: Type u>(xs: List<A>, ys: List<A>, permutation: ListPerm<A, xs, ys>, suffix: List<A>):
+    ListPerm<A, listAppend(xs, suffix), listAppend(ys, suffix)> by proof {
+    @induct(permutation) {
+        case ListPerm.nil => @exact(listPermRefl(suffix))
+        case ListPerm.keep(item, left, right, rest) with ih =>
+            @exact(ListPerm.keep.{u}<A>(item, listAppend(left, suffix), listAppend(right, suffix), ih))
+        case ListPerm.swap(first, second, rest) =>
+            @exact(ListPerm.swap.{u}<A>(first, second, listAppend(rest, suffix)))
+        case ListPerm.trans(left, middle, right, first, second) with ihFirst, ihSecond =>
+            @exact(ListPerm.trans.{u}<A>(listAppend(left, suffix), listAppend(middle, suffix), listAppend(right, suffix), ihFirst, ihSecond))
+    }
+}
+
+public theorem listPermAppend<A: Type u>(left: List<A>, nextLeft: List<A>, leftPerm: ListPerm<A, left, nextLeft>,
+    right: List<A>, nextRight: List<A>, rightPerm: ListPerm<A, right, nextRight>):
+    ListPerm<A, listAppend(left, right), listAppend(nextLeft, nextRight)> by proof {
+    @exact(ListPerm.trans.{u}<A>(listAppend(left, right), listAppend(nextLeft, right), listAppend(nextLeft, nextRight),
+        listPermAppendRight(left, nextLeft, leftPerm, right), listPermAppendLeft(nextLeft, right, nextRight, rightPerm)))
+}
+
+public theorem listPermMoveRightHead<A: Type u>(left: List<A>, head: A, right: List<A>):
+    ListPerm<A, listAppend(left, List.cons<A>(head, right)), List.cons<A>(head, listAppend(left, right))> by proof {
+    @induct(left) {
+        case List.nil => @exact(listPermRefl(List.cons<A>(head, right)))
+        case List.cons(item, tail) with ih =>
+            @exact(ListPerm.trans.{u}<A>(
+                List.cons<A>(item, listAppend(tail, List.cons<A>(head, right))),
+                List.cons<A>(item, List.cons<A>(head, listAppend(tail, right))),
+                List.cons<A>(head, List.cons<A>(item, listAppend(tail, right))),
+                ListPerm.keep.{u}<A>(item, listAppend(tail, List.cons<A>(head, right)),
+                    List.cons<A>(head, listAppend(tail, right)), ih),
+                ListPerm.swap.{u}<A>(item, head, listAppend(tail, right))))
+    }
+}
+
+public theorem listCountKeep<A: Type u>(head: A, tail: List<A>, predicate: A -> Bool, accepted: predicate(head) == true):
+    List.count(List.cons<A>(head, tail), predicate) == Succ(List.count(tail, predicate)) by proof {
+    @rewrite(accepted) @exact(refl)
+}
+
+public theorem listCountDrop<A: Type u>(head: A, tail: List<A>, predicate: A -> Bool, rejected: predicate(head) == false):
+    List.count(List.cons<A>(head, tail), predicate) == List.count(tail, predicate) by proof {
+    @rewrite(rejected) @exact(refl)
+}
+
+public theorem listCountSwap<A: Type u>(first: A, second: A, rest: List<A>, predicate: A -> Bool):
+    List.count(List.cons<A>(first, List.cons<A>(second, rest)), predicate) ==
+        List.count(List.cons<A>(second, List.cons<A>(first, rest)), predicate) by proof {
+    when (boolCases(predicate(first))) {
+        case Or.inl(firstTrue) => {
+            when (boolCases(predicate(second))) {
+                case Or.inl(secondTrue) => {
+                    @rewrite(listCountKeep(first, List.cons<A>(second, rest), predicate, firstTrue))
+                    @rewrite(listCountKeep(second, rest, predicate, secondTrue))
+                    @rewrite(listCountKeep(second, List.cons<A>(first, rest), predicate, secondTrue))
+                    @rewrite(listCountKeep(first, rest, predicate, firstTrue)) @exact(refl)
+                }
+                case Or.inr(secondFalse) => {
+                    @rewrite(listCountKeep(first, List.cons<A>(second, rest), predicate, firstTrue))
+                    @rewrite(listCountDrop(second, rest, predicate, secondFalse))
+                    @rewrite(listCountDrop(second, List.cons<A>(first, rest), predicate, secondFalse))
+                    @rewrite(listCountKeep(first, rest, predicate, firstTrue)) @exact(refl)
+                }
+            }
+        }
+        case Or.inr(firstFalse) => {
+            when (boolCases(predicate(second))) {
+                case Or.inl(secondTrue) => {
+                    @rewrite(listCountDrop(first, List.cons<A>(second, rest), predicate, firstFalse))
+                    @rewrite(listCountKeep(second, rest, predicate, secondTrue))
+                    @rewrite(listCountKeep(second, List.cons<A>(first, rest), predicate, secondTrue))
+                    @rewrite(listCountDrop(first, rest, predicate, firstFalse)) @exact(refl)
+                }
+                case Or.inr(secondFalse) => {
+                    @rewrite(listCountDrop(first, List.cons<A>(second, rest), predicate, firstFalse))
+                    @rewrite(listCountDrop(second, rest, predicate, secondFalse))
+                    @rewrite(listCountDrop(second, List.cons<A>(first, rest), predicate, secondFalse))
+                    @rewrite(listCountDrop(first, rest, predicate, firstFalse)) @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+// Instantiating predicate with an equality test gives multiplicity preservation.
+public theorem listPermCount<A: Type u>(xs: List<A>, ys: List<A>, permutation: ListPerm<A, xs, ys>, predicate: A -> Bool):
+    List.count(xs, predicate) == List.count(ys, predicate) by proof {
+    @induct(permutation) {
+        case ListPerm.nil => @exact(refl)
+        case ListPerm.keep(item, left, right, rest) with ih => {
+            when (boolCases(predicate(item))) {
+                case Or.inl(accepted) => {
+                    @rewrite(listCountKeep(item, left, predicate, accepted))
+                    @rewrite(listCountKeep(item, right, predicate, accepted))
+                    @exact(congrArg({ count: Nat -> Succ(count) }, List.count(left, predicate), List.count(right, predicate), ih))
+                }
+                case Or.inr(rejected) => {
+                    @rewrite(listCountDrop(item, left, predicate, rejected))
+                    @rewrite(listCountDrop(item, right, predicate, rejected)) @exact(ih)
+                }
+            }
+        }
+        case ListPerm.swap(first, second, rest) => @exact(listCountSwap(first, second, rest, predicate))
+        case ListPerm.trans(left, middle, right, first, second) with ihFirst, ihSecond =>
+            @exact(eqTrans(List.count(left, predicate), List.count(middle, predicate), List.count(right, predicate), ihFirst, ihSecond))
+    }
+}

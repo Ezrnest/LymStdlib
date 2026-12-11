@@ -1,0 +1,145 @@
+package lym.logic.laws
+
+import lym.core.heq.*
+import lym.logic.*
+
+import lym.core.*
+
+universe u, v, w
+
+public inductive class Equivalence<A: Sort u, relation: A -> A -> Prop>(
+    reflexive: (a: A) -> relation(a, a),
+    symmetric: (a: A) -> (b: A) -> relation(a, b) -> relation(b, a),
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c)
+): Prop
+
+// Mathlib/Logic/Basic.lean: the complete Equality section.
+public theorem forall_cond_comm<A: Sort u>(s: A -> Prop, p: A -> A -> Prop):
+    Iff<((a: A) -> s(a) -> (b: A) -> s(b) -> p(a, b)), ((a: A) -> (b: A) -> s(a) -> s(b) -> p(a, b))> by proof {
+    @have(forward, ((a: A) -> s(a) -> (b: A) -> s(b) -> p(a, b)) -> (a: A) -> (b: A) -> s(a) -> s(b) -> p(a, b)) {
+        @intro(h) @intro(a) @intro(b) @intro(ha) @intro(hb) @exact(h(a, ha, b, hb))
+    }
+    @have(backward, ((a: A) -> (b: A) -> s(a) -> s(b) -> p(a, b)) -> (a: A) -> s(a) -> (b: A) -> s(b) -> p(a, b)) {
+        @intro(h) @intro(a) @intro(ha) @intro(b) @intro(hb) @exact(h(a, b, ha, hb))
+    }
+    @exact(And(forward, backward))
+}
+
+// Membership is passed explicitly as a predicate; no global instance search is needed.
+public theorem forall_mem_comm<A: Sort u, B: Sort v>(member: A -> B -> Prop, s: B, p: A -> A -> Prop):
+    Iff<((a: A) -> member(a, s) -> (b: A) -> member(b, s) -> p(a, b)),
+        ((a: A) -> (b: A) -> member(a, s) -> member(b, s) -> p(a, b))> by proof {
+    @exact(forall_cond_comm({ a: A -> member(a, s) }, p))
+}
+
+public theorem ne_of_eq_of_ne<A: Sort u>(a: A, b: A, c: A, first: a == b, second: Not<b == c>): Not<a == c> by proof {
+    @intro(path)
+    @exact(second(eqTrans(b, a, c, eqSym(a, b, first), path)))
+}
+
+public theorem ne_of_ne_of_eq<A: Sort u>(a: A, b: A, c: A, first: Not<a == b>, second: b == c): Not<a == c> by proof {
+    @intro(path)
+    @exact(first(eqTrans(a, c, b, path, eqSym(b, c, second))))
+}
+
+public theorem Eq.trans_ne<A: Sort u>(a: A, b: A, c: A, first: a == b, second: Not<b == c>): Not<a == c> by proof {
+    @exact(ne_of_eq_of_ne(a, b, c, first, second))
+}
+
+public theorem Ne.trans_eq<A: Sort u>(a: A, b: A, c: A, first: Not<a == b>, second: b == c): Not<a == c> by proof {
+    @exact(ne_of_ne_of_eq(a, b, c, first, second))
+}
+
+public theorem eq_equivalence<A: Sort u>(): Equivalence<A, { a: A -> { b: A -> a == b } }> by proof {
+    @exact(Equivalence(
+        { a: A -> eqRefl(a) },
+        { a: A, b: A, path: a == b -> eqSym(a, b, path) },
+        { a: A, b: A, c: A, first: a == b, second: b == c -> eqTrans(a, b, c, first, second) }
+    ))
+}
+
+public theorem congr_refl_left<A: Sort u, B: Sort v>(f: A -> B, a: A, b: A, path: a == b):
+    congr(f, f, a, b, eqRefl(f), path) == congrArg(f, a, b, path) by proof { @exact(refl) }
+
+public theorem congr_refl_right<A: Sort u, B: Sort v>(f: A -> B, g: A -> B, path: f == g, a: A):
+    congr(f, g, a, a, path, eqRefl(a)) == congrFun(f, g, path, a) by proof { @exact(refl) }
+
+public theorem congr_arg_refl<A: Sort u, B: Sort v>(f: A -> B, a: A):
+    congrArg(f, a, a, eqRefl(a)) == eqRefl(f(a)) by proof { @exact(refl) }
+
+public theorem congr_fun_rfl<A: Sort u, B: Sort v>(f: A -> B, a: A):
+    congrFun(f, f, eqRefl(f), a) == eqRefl(f(a)) by proof { @exact(refl) }
+
+public theorem congr_fun_congr_arg<A: Sort u, B: Sort v, C: Sort w>(f: A -> B -> C, a: A, other: A, path: a == other, b: B):
+    congrFun(f(a), f(other), congrArg(f, a, other, path), b) ==
+        congrArg({ x: A -> f(x, b) }, a, other, path) by proof { @exact(refl) }
+
+public theorem rec_heq_of_heq<A: Sort u, B: Sort v>(C: A -> Sort v, a: A, b: A, x: C(a), y: B,
+    path: a == b, same: HEq<C(a), x, B, y>): HEq<C(b), transport(C, a, b, path, x), B, y> by proof {
+    @exact(heqTrans(transport(C, a, b, path, x), x, y, transportHEq(C, a, b, path, x), same))
+}
+
+public theorem cast_heq_iff_heq<A: Sort u, B: Sort u, C: Sort u>(path: A == B, a: A, c: C):
+    Iff<HEq<B, cast(path, a), C, c>, HEq<A, a, C, c>> by proof {
+    @have(forward, HEq<B, cast(path, a), C, c> -> HEq<A, a, C, c>) {
+        @intro(h)
+        @exact(heqTrans(a, cast(path, a), c, heqSym(cast(path, a), a, castHEq(path, a)), h))
+    }
+    @have(backward, HEq<A, a, C, c> -> HEq<B, cast(path, a), C, c>) {
+        @intro(h) @exact(heqTrans(cast(path, a), a, c, castHEq(path, a), h))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem heq_cast_iff_heq<A: Sort u, B: Sort u, C: Sort u>(path: B == C, a: A, b: B):
+    Iff<HEq<A, a, C, cast(path, b)>, HEq<A, a, B, b>> by proof {
+    @have(forward, HEq<A, a, C, cast(path, b)> -> HEq<A, a, B, b>) {
+        @intro(h) @exact(heqTrans(a, cast(path, b), b, h, castHEq(path, b)))
+    }
+    @have(backward, HEq<A, a, B, b> -> HEq<A, a, C, cast(path, b)>) {
+        @intro(h) @exact(heqTrans(a, b, cast(path, b), h, heqSym(cast(path, b), b, castHEq(path, b))))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem heq_of_eq_cast<A: Sort u, B: Sort u>(path: B == A, a: A, b: B): a == cast(path, b) -> HEq<A, a, B, b> by proof {
+    @intro(h) @exact(heqTrans(a, cast(path, b), b, heqOfEq(a, cast(path, b), h), castHEq(path, b)))
+}
+
+public theorem eq_cast_iff_heq<A: Sort u, B: Sort u>(path: B == A, a: A, b: B): Iff<a == cast(path, b), HEq<A, a, B, b>> by proof {
+    @have(backward, HEq<A, a, B, b> -> a == cast(path, b)) {
+        @intro(h)
+        @exact(eqOfHEq(a, cast(path, b), heqTrans(a, b, cast(path, b), h, heqSym(cast(path, b), b, castHEq(path, b)))))
+    }
+    @exact(And(heq_of_eq_cast(path, a, b), backward))
+}
+
+public theorem heq_iff_exists_eq_cast<A: Sort u, B: Sort u>(a: A, b: B):
+    Iff<HEq<A, a, B, b>, Exists<B == A, { path: B == A -> a == cast(path, b) }>> by proof {
+    @have(forward, HEq<A, a, B, b> -> Exists<B == A, { path: B == A -> a == cast(path, b) }>) {
+        @intro(h)
+        @have(path, B == A) { @exact(typeEqOfHEq(b, a, heqSym(a, b, h))) }
+        @have(spec, Iff<a == cast(path, b), HEq<A, a, B, b>>) { @exact(eq_cast_iff_heq(path, a, b)) }
+        @destruct(spec, And(toHEq, toEq))
+        @exact(Exists(path, toEq(h)))
+    }
+    @have(backward, Exists<B == A, { path: B == A -> a == cast(path, b) }> -> HEq<A, a, B, b>) {
+        @intro(Exists(path, same))
+        @exact(heq_of_eq_cast(path, a, b, same))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem heq_iff_exists_cast_eq<A: Sort u, B: Sort u>(a: A, b: B):
+    Iff<HEq<A, a, B, b>, Exists<A == B, { path: A == B -> cast(path, a) == b }>> by proof {
+    @have(forward, HEq<A, a, B, b> -> Exists<A == B, { path: A == B -> cast(path, a) == b }>) {
+        @intro(h)
+        @have(path, A == B) { @exact(typeEqOfHEq(a, b, h)) }
+        @exact(Exists(path, eqOfHEq(cast(path, a), b, heqTrans(cast(path, a), a, b, castHEq(path, a), h))))
+    }
+    @have(backward, Exists<A == B, { path: A == B -> cast(path, a) == b }> -> HEq<A, a, B, b>) {
+        @intro(Exists(path, same))
+        @exact(heqTrans(a, cast(path, a), b, heqSym(cast(path, a), a, castHEq(path, a)), heqOfEq(cast(path, a), b, same)))
+    }
+    @exact(And(forward, backward))
+}

@@ -1,0 +1,84 @@
+package lym.text.operations
+
+import lym.text.*
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+
+// Splitting always produces at least one segment, including on empty input.
+public inductive class TextParts(first: String, rest: List<String>): Type
+
+public fun textPartsList(parts: TextParts): List<String> = when (parts) {
+    case TextParts(first, rest) => List.cons<String>(first, rest)
+}
+
+public fun textSplitStep(head: Char, separator: Char, parts: TextParts): TextParts = when (parts) {
+    case TextParts(first, rest) => when (charEqual(head, separator)) {
+        case true => TextParts(textEmpty, List.cons<String>(first, rest))
+        case false => TextParts(String(List.cons<Char>(head, first.units)), rest)
+    }
+}
+
+public fun textSplitParts(units: List<Char>, separator: Char): TextParts = when (units) {
+    case List.nil => TextParts(textEmpty, List.nil<String>)
+    case List.cons(head, tail) => textSplitStep(head, separator, textSplitParts(tail, separator))
+}
+
+public fun textSplit(value: String, separator: Char): List<String> = textPartsList(textSplitParts(value.units, separator))
+
+public fun textJoin(parts: List<String>, separator: String): String = when (parts) {
+    case List.nil => textEmpty
+    case List.cons(first, rest) => when (rest) {
+        case List.nil => first
+        case List.cons(next, remaining) => textConcat(first, textConcat(separator, textJoin(rest, separator)))
+    }
+}
+
+public theorem textJoinSplitStep(head: Char, separator: Char, parts: TextParts):
+    textJoin(textPartsList(textSplitStep(head, separator, parts)), charToText(separator)) ==
+        textConcat(charToText(head), textJoin(textPartsList(parts), charToText(separator))) by proof {
+    when (parts) {
+        case TextParts(first, rest) => {
+            when (first) {
+                case String(units) => {
+                    when (boolCases(charEqual(head, separator))) {
+                        case Or.inl(hit) => {
+                            @rewrite(hit) @rewrite(charEqualSound(head, separator, hit)) @exact(refl)
+                        }
+                        case Or.inr(miss) => {
+                            @rewrite(miss)
+                            when (rest) {
+                                case List.nil => @exact(refl)
+                                case List.cons(next, remaining) => @exact(refl)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem textJoinSplitUnits(units: List<Char>, separator: Char):
+    textJoin(textPartsList(textSplitParts(units, separator)), charToText(separator)) == String(units) by proof {
+    @induct(units) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => {
+            @rewrite(textJoinSplitStep(head, separator, textSplitParts(tail, separator)))
+            @rewrite(ih)
+            @exact(refl)
+        }
+    }
+}
+
+public theorem textJoinSplit(value: String, separator: Char):
+    textJoin(textSplit(value, separator), charToText(separator)) == value by proof {
+    @rewrite(textJoinSplitUnits(value.units, separator)) @exact(textUnitsReconstruct(value))
+}
+
+public theorem textSplitEmpty(separator: Char):
+    textSplit(textEmpty, separator) == List.cons<String>(textEmpty, List.nil<String>) by proof { @exact(refl) }
+
+public theorem textJoinSingleton(value: String, separator: String):
+    textJoin(List.cons<String>(value, List.nil<String>), separator) == value by proof { @exact(refl) }

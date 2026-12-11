@@ -1,0 +1,7 @@
+package lym.collections.aggregates
+
+universe u, v
+
+public fun <A: Type u, B: Type v> List<A>.zip(other: List<B>): List.{max(u, v)}<Pair.{u + 1, v + 1}<A, B>> = listZip(this, other)
+
+public fun List<Nat>.sum(): Nat = listSum(this)

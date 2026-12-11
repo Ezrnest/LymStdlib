@@ -1,0 +1,14 @@
+package lym.text.decimal.token
+
+import lym.core.List
+import lym.core.Option
+import lym.core.Char
+import lym.text.decimal.model.charDecimalDigit
+
+public fun scanAsciiDecimalTokenBits(units: List<Char>): Option<DecimalTokenBits> =
+    scanDecimalTokenBits(units, charDecimalDigit)
+
+public theorem scanAsciiDecimalTokenBitsSound(units: List<Char>):
+    decimalTokenBitsSpec(units, charDecimalDigit, scanAsciiDecimalTokenBits(units)) by proof {
+    @exact(scanDecimalTokenBitsSound(units, charDecimalDigit))
+}

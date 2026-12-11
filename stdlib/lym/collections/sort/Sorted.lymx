@@ -1,0 +1,150 @@
+package lym.collections.sort
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+
+universe u
+
+public fun <A: Type u> listAbove(xs: List<A>, lower: A, relation: A -> A -> Prop): Prop #transparent = when (xs) {
+    case List.nil => True
+    case List.cons(head, tail) => And<relation(lower, head), listAbove<A>(tail, lower, relation)>
+}
+
+// All pairs in input order satisfy relation, not just the first adjacent pair.
+public fun <A: Type u> listSorted(xs: List<A>, relation: A -> A -> Prop): Prop #transparent = when (xs) {
+    case List.nil => True
+    case List.cons(head, tail) => And<listAbove(tail, head, relation), listSorted<A>(tail, relation)>
+}
+
+public fun <A: Type u> listInsert(xs: List<A>, value: A, before: A -> A -> Bool): List<A> = when (xs) {
+    case List.nil => List.cons<A>(value, List.nil<A>)
+    case List.cons(head, tail) => when (before(value, head)) {
+        case true => List.cons<A>(value, List.cons<A>(head, tail))
+        case false => List.cons<A>(head, listInsert<A>(tail, value, before))
+    }
+}
+
+public fun <A: Type u> listInsertionSort(xs: List<A>, before: A -> A -> Bool): List<A> = when (xs) {
+    case List.nil => List.nil<A>
+    case List.cons(head, tail) => listInsert(listInsertionSort<A>(tail, before), head, before)
+}
+
+public theorem listInsertBefore<A: Type u>(head: A, tail: List<A>, value: A, before: A -> A -> Bool,
+    accepted: before(value, head) == true):
+    listInsert(List.cons<A>(head, tail), value, before) == List.cons<A>(value, List.cons<A>(head, tail)) by proof {
+    @rewrite(accepted) @exact(refl)
+}
+
+public theorem listInsertAfter<A: Type u>(head: A, tail: List<A>, value: A, before: A -> A -> Bool,
+    rejected: before(value, head) == false):
+    listInsert(List.cons<A>(head, tail), value, before) == List.cons<A>(head, listInsert(tail, value, before)) by proof {
+    @rewrite(rejected) @exact(refl)
+}
+
+public theorem listAboveTrans<A: Type u>(xs: List<A>, relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c)):
+    (lower: A) -> (middle: A) -> relation(lower, middle) -> listAbove(xs, middle, relation) -> listAbove(xs, lower, relation) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(lower) @intro(middle) @intro(step) @intro(all) @exact(True.intro) }
+        case List.cons(head, tail) with ih => {
+            @intro(lower) @intro(middle) @intro(step) @intro(And(atHead, rest))
+            @exact(And(transitive(lower, middle, head, step, atHead), ih(lower, middle, step, rest)))
+        }
+    }
+}
+
+public theorem listInsertAbove<A: Type u>(xs: List<A>, value: A, before: A -> A -> Bool, relation: A -> A -> Prop):
+    (lower: A) -> relation(lower, value) -> listAbove(xs, lower, relation) -> listAbove(listInsert(xs, value, before), lower, relation) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(lower) @intro(atValue) @intro(all) @exact(And(atValue, True.intro)) }
+        case List.cons(head, tail) with ih => {
+            @intro(lower) @intro(atValue) @intro(And(atHead, rest))
+            when (boolCases(before(value, head))) {
+                case Or.inl(accepted) => {
+                    @rewrite(listInsertBefore(head, tail, value, before, accepted))
+                    @exact(And(atValue, And(atHead, rest)))
+                }
+                case Or.inr(rejected) => {
+                    @rewrite(listInsertAfter(head, tail, value, before, rejected))
+                    @exact(And(atHead, ih(lower, atValue, rest)))
+                }
+            }
+        }
+    }
+}
+
+public theorem listInsertSorted<A: Type u>(xs: List<A>, relation: A -> A -> Prop, before: A -> A -> Bool,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)):
+    (value: A) -> listSorted(xs, relation) -> listSorted(listInsert(xs, value, before), relation) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(value) @intro(sorted) @exact(And(True.intro, True.intro)) }
+        case List.cons(head, tail) with ih => {
+            @intro(value) @intro(And(headLower, tailSorted))
+            when (boolCases(before(value, head))) {
+                case Or.inl(accepted) => {
+                    @rewrite(listInsertBefore(head, tail, value, before, accepted))
+                    @exact(And(
+                        And(compareTrue(value, head, accepted), listAboveTrans(tail, relation, transitive, value, head, compareTrue(value, head, accepted), headLower)),
+                        And(headLower, tailSorted)))
+                }
+                case Or.inr(rejected) => {
+                    @rewrite(listInsertAfter(head, tail, value, before, rejected))
+                    @exact(And(listInsertAbove(tail, value, before, relation, head, compareFalse(value, head, rejected), headLower), ih(value, tailSorted)))
+                }
+            }
+        }
+    }
+}
+
+// This property needs no order law: every comparison preserves the permutation.
+public theorem listInsertPerm<A: Type u>(xs: List<A>, value: A, before: A -> A -> Bool):
+    ListPerm<A, List.cons<A>(value, xs), listInsert(xs, value, before)> by proof {
+    @induct(xs) {
+        case List.nil => @exact(listPermRefl(List.cons<A>(value, List.nil<A>)))
+        case List.cons(head, tail) with ih => {
+            when (boolCases(before(value, head))) {
+                case Or.inl(accepted) => {
+                    @rewrite(listInsertBefore(head, tail, value, before, accepted))
+                    @exact(listPermRefl(List.cons<A>(value, List.cons<A>(head, tail))))
+                }
+                case Or.inr(rejected) => {
+                    @rewrite(listInsertAfter(head, tail, value, before, rejected))
+                    @exact(ListPerm.trans.{u}<A>(List.cons<A>(value, List.cons<A>(head, tail)), List.cons<A>(head, List.cons<A>(value, tail)),
+                        List.cons<A>(head, listInsert(tail, value, before)), ListPerm.swap.{u}<A>(value, head, tail),
+                        ListPerm.keep.{u}<A>(head, List.cons<A>(value, tail), listInsert(tail, value, before), ih)))
+                }
+            }
+        }
+    }
+}
+
+public theorem listInsertionSortPerm<A: Type u>(xs: List<A>, before: A -> A -> Bool):
+    ListPerm<A, xs, listInsertionSort(xs, before)> by proof {
+    @induct(xs) {
+        case List.nil => @exact(ListPerm.nil<A>)
+        case List.cons(head, tail) with ih => @exact(ListPerm.trans.{u}<A>(List.cons<A>(head, tail), List.cons<A>(head, listInsertionSort(tail, before)),
+            listInsert(listInsertionSort(tail, before), head, before), ListPerm.keep.{u}<A>(head, tail, listInsertionSort(tail, before), ih),
+            listInsertPerm(listInsertionSort(tail, before), head, before)))
+    }
+}
+
+public theorem listInsertionSortSorted<A: Type u>(xs: List<A>, relation: A -> A -> Prop, before: A -> A -> Bool,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)):
+    listSorted(listInsertionSort(xs, before), relation) by proof {
+    @induct(xs) {
+        case List.nil => @exact(True.intro)
+        case List.cons(head, tail) with ih => @exact(listInsertSorted(listInsertionSort(tail, before), relation, before,
+            transitive, compareTrue, compareFalse, head, ih))
+    }
+}
+
+public theorem listInsertionSortCount<A: Type u>(xs: List<A>, before: A -> A -> Bool, predicate: A -> Bool):
+    List.count(listInsertionSort(xs, before), predicate) == List.count(xs, predicate) by proof {
+    @exact(eqSym(List.count(xs, predicate), List.count(listInsertionSort(xs, before), predicate),
+        listPermCount(xs, listInsertionSort(xs, before), listInsertionSortPerm(xs, before), predicate)))
+}

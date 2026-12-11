@@ -1,0 +1,153 @@
+package lym.logic.conditional.laws
+import lym.logic.decidable.*
+
+import lym.core.*
+import lym.logic.*
+
+universe u, v, w
+
+public theorem dite_eq_or_eq<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: Not<P> -> A):
+    Or<Exists<P, { h: P -> dite(P, decision, yes, no) == yes(h) }>, Exists<Not<P>, { h: Not<P> -> dite(P, decision, yes, no) == no(h) }>> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => @exact(Or.inl<Exists<P, { h: P -> yes(proof) == yes(h) }>, Exists<Not<P>, { h: Not<P> -> yes(proof) == no(h) }>>(Exists(proof, eqRefl(yes(proof)))))
+        case Decidable.isFalse(refutation) => @exact(Or.inr<Exists<P, { h: P -> no(refutation) == yes(h) }>, Exists<Not<P>, { h: Not<P> -> no(refutation) == no(h) }>>(Exists(refutation, eqRefl(no(refutation)))))
+    }
+}
+
+public theorem ite_eq_or_eq<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A):
+    Or<ite(P, decision, yes, no) == yes, ite(P, decision, yes, no) == no> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => @exact(Or.inl<yes == yes, yes == no>(eqRefl(yes)))
+        case Decidable.isFalse(refutation) => @exact(Or.inr<no == yes, no == no>(eqRefl(no)))
+    }
+}
+
+public theorem apply_dite₂<A: Sort u, B: Sort v, C: Sort w>(f: A -> B -> C, P: Prop, decision: Decidable<P>,
+    a: P -> A, b: Not<P> -> A, c: P -> B, d: Not<P> -> B):
+    f(dite(P, decision, a, b), dite(P, decision, c, d)) ==
+        dite(P, decision, { h: P -> f(a(h), c(h)) }, { h: Not<P> -> f(b(h), d(h)) }) by proof {
+    when (decision) { case Decidable.isTrue(proof) => @exact(refl) case Decidable.isFalse(refutation) => @exact(refl) }
+}
+
+public theorem apply_ite₂<A: Sort u, B: Sort v, C: Sort w>(f: A -> B -> C, P: Prop, decision: Decidable<P>, a: A, b: A, c: B, d: B):
+    f(ite(P, decision, a, b), ite(P, decision, c, d)) == ite(P, decision, f(a, c), f(b, d)) by proof {
+    @exact(apply_dite₂(f, P, decision, { h: P -> a }, { h: Not<P> -> b }, { h: P -> c }, { h: Not<P> -> d }))
+}
+
+public theorem dite_apply<A: Sort u>(B: A -> Sort v, P: Prop, decision: Decidable<P>,
+    yes: P -> (a: A) -> B(a), no: Not<P> -> (a: A) -> B(a), value: A):
+    dite(P, decision, yes, no)(value) == dite(P, decision, { h: P -> yes(h, value) }, { h: Not<P> -> no(h, value) }) by proof {
+    when (decision) { case Decidable.isTrue(proof) => @exact(refl) case Decidable.isFalse(refutation) => @exact(refl) }
+}
+
+public theorem ite_apply<A: Sort u>(B: A -> Sort v, P: Prop, decision: Decidable<P>, yes: (a: A) -> B(a), no: (a: A) -> B(a), value: A):
+    ite(P, decision, yes, no)(value) == ite(P, decision, yes(value), no(value)) by proof {
+    @exact(dite_apply(B, P, decision, { h: P -> yes }, { h: Not<P> -> no }, value))
+}
+
+public theorem apply_ite_left<A: Sort u, B: Sort v, C: Sort w>(f: A -> B -> C, P: Prop, decision: Decidable<P>, yes: A, no: A, value: B):
+    f(ite(P, decision, yes, no), value) == ite(P, decision, f(yes, value), f(no, value)) by proof {
+    when (decision) { case Decidable.isTrue(proof) => @exact(refl) case Decidable.isFalse(refutation) => @exact(refl) }
+}
+
+public theorem ite_and<A: Sort u>(P: Prop, Q: Prop, decideP: Decidable<P>, decideQ: Decidable<Q>, yes: A, no: A):
+    ite(And<P, Q>, decidableAnd(P, Q, decideP, decideQ), yes, no) == ite(P, decideP, ite(Q, decideQ, yes, no), no) by proof {
+    when (decideP) {
+        case Decidable.isTrue(proof) => { when (decideQ) { case Decidable.isTrue(other) => @exact(refl) case Decidable.isFalse(refutation) => @exact(refl) } }
+        case Decidable.isFalse(refutation) => @exact(refl)
+    }
+}
+
+public theorem ite_or<A: Sort u>(P: Prop, Q: Prop, decideP: Decidable<P>, decideQ: Decidable<Q>, yes: A, no: A):
+    ite(Or<P, Q>, decidableOr(P, Q, decideP, decideQ), yes, no) == ite(P, decideP, yes, ite(Q, decideQ, yes, no)) by proof {
+    when (decideP) {
+        case Decidable.isTrue(proof) => @exact(refl)
+        case Decidable.isFalse(refutation) => { when (decideQ) { case Decidable.isTrue(proof) => @exact(refl) case Decidable.isFalse(other) => @exact(refl) } }
+    }
+}
+
+public theorem dite_dite_comm<A: Sort u>(P: Prop, Q: Prop, decideP: Decidable<P>, decideQ: Decidable<Q>,
+    yesP: P -> A, yesQ: Q -> A, neither: Not<P> -> Not<Q> -> A, disjoint: P -> Not<Q>):
+    dite(P, decideP, yesP, { noP: Not<P> -> dite(Q, decideQ, yesQ, { noQ: Not<Q> -> neither(noP, noQ) }) }) ==
+        dite(Q, decideQ, yesQ, { noQ: Not<Q> -> dite(P, decideP, yesP, { noP: Not<P> -> neither(noP, noQ) }) }) by proof {
+    when (decideP) {
+        case Decidable.isTrue(proofP) => {
+            when (decideQ) {
+                case Decidable.isTrue(proofQ) => { @have(impossible, False) { @exact(disjoint(proofP, proofQ)) } when (impossible) {} }
+                case Decidable.isFalse(noQ) => @exact(refl)
+            }
+        }
+        case Decidable.isFalse(noP) => { when (decideQ) { case Decidable.isTrue(proofQ) => @exact(refl) case Decidable.isFalse(noQ) => @exact(refl) } }
+    }
+}
+
+public theorem ite_ite_comm<A: Sort u>(P: Prop, Q: Prop, decideP: Decidable<P>, decideQ: Decidable<Q>, a: A, b: A, c: A, disjoint: P -> Not<Q>):
+    ite(P, decideP, a, ite(Q, decideQ, b, c)) == ite(Q, decideQ, b, ite(P, decideP, a, c)) by proof {
+    @exact(dite_dite_comm(P, Q, decideP, decideQ, { h: P -> a }, { h: Q -> b }, { noP: Not<P>, noQ: Not<Q> -> c }, disjoint))
+}
+
+public theorem ite_prop_iff_or(P: Prop, decision: Decidable<P>, Q: Prop, R: Prop):
+    Iff<ite(P, decision, Q, R), Or<And<P, Q>, And<Not<P>, R>>> by proof {
+    @exact(ite_property_iff_or(P, decision, Q, R, { result: Prop -> result }))
+}
+
+public theorem dite_prop_iff_or(P: Prop, decision: Decidable<P>, Q: P -> Prop, R: Not<P> -> Prop):
+    Iff<dite(P, decision, Q, R), Or<Exists<P, Q>, Exists<Not<P>, R>>> by proof {
+    @exact(dite_property_iff_or(P, decision, Q, R, { result: Prop -> result }))
+}
+
+public theorem ite_prop_iff_and(P: Prop, decision: Decidable<P>, Q: Prop, R: Prop):
+    Iff<ite(P, decision, Q, R), And<P -> Q, Not<P> -> R>> by proof {
+    @exact(dite_property_iff_and(P, decision, { h: P -> Q }, { h: Not<P> -> R }, { result: Prop -> result }))
+}
+
+public theorem dite_prop_iff_and(P: Prop, decision: Decidable<P>, Q: P -> Prop, R: Not<P> -> Prop):
+    Iff<dite(P, decision, Q, R), And<(h: P) -> Q(h), (h: Not<P>) -> R(h)>> by proof {
+    @exact(dite_property_iff_and(P, decision, Q, R, { result: Prop -> result }))
+}
+
+public theorem if_ctx_congr<A: Sort u>(P: Prop, Q: Prop, decideP: Decidable<P>, decideQ: Decidable<Q>, x: A, y: A, a: A, b: A,
+    same: Iff<P, Q>, onTrue: Q -> x == a, onFalse: Not<Q> -> y == b): ite(P, decideP, x, y) == ite(Q, decideQ, a, b) by proof {
+    @destruct(same, And(toQ, toP))
+    when (decideP) {
+        case Decidable.isTrue(proof) => {
+            when (decideQ) {
+                case Decidable.isTrue(other) => @exact(onTrue(other))
+                case Decidable.isFalse(refutation) => { @have(impossible, False) { @exact(refutation(toQ(proof))) } when (impossible) {} }
+            }
+        }
+        case Decidable.isFalse(refutation) => {
+            when (decideQ) {
+                case Decidable.isTrue(proof) => { @have(impossible, False) { @exact(refutation(toP(proof))) } when (impossible) {} }
+                case Decidable.isFalse(other) => @exact(onFalse(other))
+            }
+        }
+    }
+}
+
+public theorem if_congr<A: Sort u>(P: Prop, Q: Prop, decideP: Decidable<P>, decideQ: Decidable<Q>, x: A, y: A, a: A, b: A,
+    same: Iff<P, Q>, onTrue: x == a, onFalse: y == b): ite(P, decideP, x, y) == ite(Q, decideQ, a, b) by proof {
+    @exact(if_ctx_congr(P, Q, decideP, decideQ, x, y, a, b, same, { h: Q -> onTrue }, { h: Not<Q> -> onFalse }))
+}
+
+public theorem Function.Injective.ite<A: Sort u, B: Sort v>(P: B -> Prop, decision: DecidablePred<B, P>, g: B -> A, f: B -> A,
+    gInjective: (x: B) -> (y: B) -> g(x) == g(y) -> x == y,
+    fInjective: (x: B) -> (y: B) -> f(x) == f(y) -> x == y,
+    cross: (x: B) -> (y: B) -> g(x) == f(y) -> x == y):
+    (x: B) -> (y: B) -> ite(P(x), decision(x), g(x), f(x)) == ite(P(y), decision(y), g(y), f(y)) -> x == y by proof {
+    @intro(x) @intro(y)
+    when (decision(x)) {
+        case Decidable.isTrue(px) => {
+            when (decision(y)) {
+                case Decidable.isTrue(py) => { @intro(same) @exact(gInjective(x, y, same)) }
+                case Decidable.isFalse(ny) => { @intro(same) @exact(cross(x, y, same)) }
+            }
+        }
+        case Decidable.isFalse(nx) => {
+            when (decision(y)) {
+                case Decidable.isTrue(py) => { @intro(same) @exact(eqSym(y, x, cross(y, x, eqSym(f(x), g(y), same)))) }
+                case Decidable.isFalse(ny) => { @intro(same) @exact(fInjective(x, y, same)) }
+            }
+        }
+    }
+}

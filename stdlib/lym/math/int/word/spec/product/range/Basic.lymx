@@ -1,0 +1,20 @@
+package lym.math.int.word.spec.product.range
+
+import lym.math.int.intMul
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.multiplication.checked.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.conversion.range.*
+import lym.math.int.word.spec.multiplication.*
+import lym.math.int.word.spec.range.*
+import lym.core.Nat.Succ
+
+public theorem wordMulCheckedFitsExactlyInRange<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    Iff<wordMulChecked(left, right).isOk() == true, wordIntegerInRange(width, intMul(wordInteger(left), wordInteger(right)))> by proof {
+    @exact(wordNarrowResultFitsExactlyInRange<width, Succ(width)>(wordMulWide(left, right),
+        intMul(wordInteger(left), wordInteger(right)), wordMulWideExact(left, right)))
+}

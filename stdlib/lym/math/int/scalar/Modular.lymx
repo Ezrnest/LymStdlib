@@ -1,0 +1,64 @@
+package lym.math.int.scalar
+
+import lym.core.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.residue.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+
+public theorem wordUnsignedWrapCongruent(value: Int, maximum: Nat):
+    wordUnsignedWrap(value, maximum) == intEuclideanResidue(value, maximum) by proof {
+    when (value) {
+        case Int.NonNeg(magnitude) => when (boolCases(natLeBool(magnitude, maximum))) {
+            case Or.inl(fits) => {
+                @rewrite(wordUnsignedWrapPreserves(magnitude, maximum, fits))
+                @rewrite(intResidueOfNonnegative(magnitude, maximum, natLeBoolTrue(magnitude, maximum, fits)))
+                @exact(refl)
+            }
+            case Or.inr(outside) => { @rewrite(outside) @exact(refl) }
+        }
+        case Int.NegSucc(previous) => @exact(refl)
+    }
+}
+
+public theorem wordSignedDecodeResidue(residue: Nat, maximum: Nat,
+    bounded: natLe(residue, wordSignedModulusPredecessor(maximum))):
+    wordSignedResidue(wordSignedDecode(residue, maximum), maximum) == residue by proof {
+    when (boolCases(natLeBool(residue, maximum))) {
+        case Or.inl(fits) => {
+            @rewrite(fits)
+            @exact(intResidueOfNonnegative(residue, wordSignedModulusPredecessor(maximum), bounded))
+        }
+        case Or.inr(outside) => {
+            @rewrite(outside)
+            @exact(intResidueOfNegativeComplement(residue, wordSignedModulusPredecessor(maximum), bounded))
+        }
+    }
+}
+
+public theorem wordSignedWrapCongruent(value: Int, maximum: Nat):
+    wordSignedResidue(wordSignedWrap(value, maximum), maximum) == wordSignedResidue(value, maximum) by proof {
+    when (boolCases(wordSignedFits(value, maximum))) {
+        case Or.inl(fits) => { @rewrite(wordSignedWrapPreserves(value, maximum, fits)) @exact(refl) }
+        case Or.inr(outside) => {
+            @rewrite(outside)
+            @exact(wordSignedDecodeResidue(wordSignedResidue(value, maximum), maximum, intEuclideanResidueBounded(value, wordSignedModulusPredecessor(maximum))))
+        }
+    }
+}
+
+public theorem uint16WrappingResidue(value: Int):
+    uint16ToNat(uint16FromIntWrapping(value)) == intEuclideanResidue(value, 65535) by proof {
+    @exact(wordUnsignedWrapCongruent(value, 65535))
+}
+
+public theorem int32WrappingResidue(value: Int):
+    wordSignedResidue(int32ToInt(int32FromIntWrapping(value)), 2147483647) == wordSignedResidue(value, 2147483647) by proof {
+    @exact(wordSignedWrapCongruent(value, 2147483647))
+}
+
+public theorem int64WrappingResidue(value: Int):
+    wordSignedResidue(int64ToInt(int64FromIntWrapping(value)), 9223372036854775807) == wordSignedResidue(value, 9223372036854775807) by proof {
+    @exact(wordSignedWrapCongruent(value, 9223372036854775807))
+}

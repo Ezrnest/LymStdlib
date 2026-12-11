@@ -1,0 +1,52 @@
+package lym.math.int.word.spec.conversion.failure
+
+import lym.collections.*
+import lym.core.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.result.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+public fun wordNarrowErrorBound(width: Nat, error: WordRangeFailure, value: Int): Prop #transparent = when (error) {
+    case WordRangeFailure.above => natLe(wordWeight(width), intPositivePart(value))
+    case WordRangeFailure.below => natLe(Succ(wordWeight(width)), intNegativePart(value))
+}
+
+public theorem wordNarrowErrorBoundSound<width: Nat, extra: Nat>(source: SignedWord<plus(width, extra)>, error: WordRangeFailure):
+    wordNarrowTo(width, extra, source) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowErrorBound(width, error, wordInteger(source)) by proof {
+    when (error) {
+        case WordRangeFailure.above => @exact(wordIntegerNarrowAbove(width, extra, source))
+        case WordRangeFailure.below => @exact(wordIntegerNarrowBelow(width, extra, source))
+    }
+}
+
+public theorem wordNarrowOneErrorBoundSound<width: Nat>(source: SignedWord<Succ(width)>, error: WordRangeFailure):
+    wordNarrowOne(source) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowErrorBound(width, error, wordInteger(source)) by proof {
+    when (error) {
+        case WordRangeFailure.above => @exact(wordIntegerNarrowOneAbove(source))
+        case WordRangeFailure.below => @exact(wordIntegerNarrowOneBelow(source))
+    }
+}
+
+// Exactness rules out an error before narrowing and fixes the integer value of the wide result.
+public theorem wordNarrowResultErrorBound<width: Nat, extra: Nat>(
+    source: Result<SignedWord<plus(width, extra)>, WordRangeFailure>, expected: Int, error: WordRangeFailure):
+    wordResultExact(source, expected) ->
+    wordNarrowResult<width, extra>(source) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowErrorBound(width, error, expected) by proof {
+    when (source) {
+        case Result.err(reported) => { @intro(impossible) when (impossible) {} }
+        case Result.ok(value) => {
+            @intro(exact) @intro(rejected)
+            @rewriteBack(exact)
+            @exact(wordNarrowErrorBoundSound<width, extra>(value, error, rejected))
+        }
+    }
+}

@@ -1,0 +1,193 @@
+package lym.collections.search
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+
+universe u
+
+public fun <A: Type u> listMember(xs: List<A>, value: A): Prop #transparent = when (xs) {
+    case List.nil => False
+    case List.cons(head, tail) => Or<value == head, listMember(tail, value)>
+}
+
+public fun <A: Type u> listFind(xs: List<A>, predicate: A -> Bool): Option<A> #transparent = when (xs) {
+    case List.nil => Option.none<A>
+    case List.cons(head, tail) => when (predicate(head)) {
+        case true => Option.some<A>(head)
+        case false => listFind<A>(tail, predicate)
+    }
+}
+
+public theorem listFindNil<A: Type u>(predicate: A -> Bool): listFind(List.nil<A>, predicate) == Option.none<A> by proof {
+    @exact(refl)
+}
+
+public theorem listFindHit<A: Type u>(head: A, tail: List<A>, predicate: A -> Bool, accepted: predicate(head) == true):
+    listFind(List.cons<A>(head, tail), predicate) == Option.some<A>(head) by proof {
+    @rewrite(accepted)
+    @exact(refl)
+}
+
+public theorem listFindMiss<A: Type u>(head: A, tail: List<A>, predicate: A -> Bool, rejected: predicate(head) == false):
+    listFind(List.cons<A>(head, tail), predicate) == listFind(tail, predicate) by proof {
+    @rewrite(rejected)
+    @exact(refl)
+}
+
+public theorem listFindSound<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    (item: A) -> listFind(xs, predicate) == Option.some<A>(item) -> And<listMember(xs, item), predicate(item) == true> by proof {
+    @induct(xs) {
+        case List.nil => {
+            @intro(item) @intro(impossible) when (impossible) {}
+        }
+        case List.cons(head, tail) with ih => {
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => {
+                    @intro(item) @intro(found)
+                    @have(same, head == item) {
+                        @exact(optionSomeInjective(head, item,
+                            eqTrans(Option.some<A>(head), listFind(List.cons<A>(head, tail), predicate), Option.some<A>(item),
+                                eqSym(listFind(List.cons<A>(head, tail), predicate), Option.some<A>(head), listFindHit(head, tail, predicate, accepted)), found)))
+                    }
+                    @have(member, listMember(List.cons<A>(head, tail), item)) {
+                        @exact(Or.inl<item == head, listMember(tail, item)>(eqSym(head, item, same)))
+                    }
+                    @have(good, predicate(item) == true) {
+                        @exact(eqTrans(predicate(item), predicate(head), true,
+                            congrArg(predicate, item, head, eqSym(head, item, same)), accepted))
+                    }
+                    @exact(And(member, good))
+                }
+                case Or.inr(rejected) => {
+                    @intro(item) @intro(found)
+                    @have(rest, listFind(tail, predicate) == Option.some<A>(item)) {
+                        @exact(eqTrans(listFind(tail, predicate), listFind(List.cons<A>(head, tail), predicate), Option.some<A>(item),
+                            eqSym(listFind(List.cons<A>(head, tail), predicate), listFind(tail, predicate), listFindMiss(head, tail, predicate, rejected)), found))
+                    }
+                    @destruct(ih(item, rest), And(inTail, good))
+                    @exact(And(Or.inr<item == head, listMember(tail, item)>(inTail), good))
+                }
+            }
+        }
+    }
+}
+
+public theorem listFindComplete<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    (item: A) -> listMember(xs, item) -> predicate(item) == true ->
+        Exists<A, { found: A -> listFind(xs, predicate) == Option.some<A>(found) }> by proof {
+    @induct(xs) {
+        case List.nil => {
+            @intro(item) @intro(impossible) when (impossible) {}
+        }
+        case List.cons(head, tail) with ih => {
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => {
+                    @intro(item) @intro(member) @intro(good)
+                    @exact(Exists(head, listFindHit(head, tail, predicate, accepted)))
+                }
+                case Or.inr(rejected) => {
+                    @intro(item) @intro(member) @intro(good)
+                    when (member) {
+                        case Or.inl(same) => {
+                            @have(impossible, false == true) {
+                                @exact(eqTrans(false, predicate(head), true, eqSym(predicate(head), false, rejected),
+                                    eqTrans(predicate(head), predicate(item), true, congrArg(predicate, head, item, eqSym(item, head, same)), good)))
+                            }
+                            when (impossible) {}
+                        }
+                        case Or.inr(inTail) => {
+                            @destruct(ih(item, inTail, good), Exists(found, result))
+                            @exact(Exists(found, eqTrans(listFind(List.cons<A>(head, tail), predicate), listFind(tail, predicate), Option.some<A>(found),
+                                listFindMiss(head, tail, predicate, rejected), result)))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem listFindNoneIffNoMatch<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    Iff<listFind(xs, predicate) == Option.none<A>,
+        Not<Exists<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>>> by proof {
+    @have(forward, listFind(xs, predicate) == Option.none<A> ->
+        Not<Exists<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>>) {
+        @intro(none) @intro(Exists(item, And(member, good)))
+        @destruct(listFindComplete(xs, predicate, item, member, good), Exists(found, result))
+        @have(impossible, Option.none<A> == Option.some<A>(found)) {
+            @exact(eqTrans(Option.none<A>, listFind(xs, predicate), Option.some<A>(found), eqSym(listFind(xs, predicate), Option.none<A>, none), result))
+        }
+        when (impossible) {}
+    }
+    @have(backward, Not<Exists<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>> ->
+        listFind(xs, predicate) == Option.none<A>) {
+        @intro(noMatch)
+        @have(byResult, (result: Option<A>) -> listFind(xs, predicate) == result -> result == Option.none<A>) {
+            @intro(result)
+            when (result) {
+                case Option.none => { @intro(same) @exact(refl) }
+                case Option.some(item) => {
+                    @intro(same)
+                    @have(impossible, False) { @exact(noMatch(Exists(item, listFindSound(xs, predicate, item, same)))) }
+                    when (impossible) {}
+                }
+            }
+        }
+        @exact(byResult(listFind(xs, predicate), eqRefl(listFind(xs, predicate))))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem listFindExistsIffMatch<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    Iff<Exists<A, { found: A -> listFind(xs, predicate) == Option.some<A>(found) }>,
+        Exists<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>> by proof {
+    @have(forward, Exists<A, { found: A -> listFind(xs, predicate) == Option.some<A>(found) }> ->
+        Exists<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }>) {
+        @intro(Exists(item, result))
+        @exact(Exists(item, listFindSound(xs, predicate, item, result)))
+    }
+    @have(backward, Exists<A, { item: A -> And<listMember(xs, item), predicate(item) == true> }> ->
+        Exists<A, { found: A -> listFind(xs, predicate) == Option.some<A>(found) }>) {
+        @intro(Exists(item, And(member, good)))
+        @exact(listFindComplete(xs, predicate, item, member, good))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem listFindAppendOfNone<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    (ys: List<A>) -> listFind(xs, predicate) == Option.none<A> ->
+        listFind(listAppend(xs, ys), predicate) == listFind(ys, predicate) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(ys) @intro(none) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(ys) @intro(none)
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => {
+                    @have(impossible, Option.some<A>(head) == Option.none<A>) {
+                        @exact(eqTrans(Option.some<A>(head), listFind(List.cons<A>(head, tail), predicate), Option.none<A>,
+                            eqSym(listFind(List.cons<A>(head, tail), predicate), Option.some<A>(head), listFindHit(head, tail, predicate, accepted)), none))
+                    }
+                    when (impossible) {}
+                }
+                case Or.inr(rejected) => {
+                    @have(tailNone, listFind(tail, predicate) == Option.none<A>) {
+                        @exact(eqTrans(listFind(tail, predicate), listFind(List.cons<A>(head, tail), predicate), Option.none<A>,
+                            eqSym(listFind(List.cons<A>(head, tail), predicate), listFind(tail, predicate), listFindMiss(head, tail, predicate, rejected)), none))
+                    }
+                    @exact(eqTrans(listFind(listAppend(List.cons<A>(head, tail), ys), predicate), listFind(listAppend(tail, ys), predicate), listFind(ys, predicate),
+                        listFindMiss(head, listAppend(tail, ys), predicate, rejected), ih(ys, tailNone)))
+                }
+            }
+        }
+    }
+}
+
+public theorem listFindFirst<A: Type u>(prefix: List<A>, head: A, tail: List<A>, predicate: A -> Bool,
+    noEarlier: Not<Exists<A, { item: A -> And<listMember(prefix, item), predicate(item) == true> }>>,
+    accepted: predicate(head) == true):
+    listFind(listAppend(prefix, List.cons<A>(head, tail)), predicate) == Option.some<A>(head) by proof {
+    @destruct(listFindNoneIffNoMatch(prefix, predicate), And(fromNone, toNone))
+    @exact(eqTrans(listFind(listAppend(prefix, List.cons<A>(head, tail)), predicate), listFind(List.cons<A>(head, tail), predicate), Option.some<A>(head),
+        listFindAppendOfNone(prefix, predicate, List.cons<A>(head, tail), toNone(noEarlier)), listFindHit(head, tail, predicate, accepted)))
+}

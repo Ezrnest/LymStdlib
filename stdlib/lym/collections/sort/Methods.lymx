@@ -1,0 +1,5 @@
+package lym.collections.sort
+
+import lym.math.nat.order.natLeBool
+
+public fun List<Nat>.sorted(): List<Nat> = listInsertionSort(this, natLeBool)

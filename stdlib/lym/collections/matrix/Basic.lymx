@@ -1,0 +1,93 @@
+package lym.collections.matrix
+
+import lym.collections.vector.*
+
+import lym.collections.*
+import lym.core.Nat.Succ
+
+universe u, v, w
+
+public inductive class Matrix<A: Type u, rows: Nat, columns: Nat>: Type u {
+    case rows<r: Nat, c: Nat>(values: Vec<Vec<A, c>, r>): Matrix<A, r, c>
+}
+
+public fun <A: Type u, r: Nat, c: Nat> matrixRows(matrix: Matrix<A, r, c>): Vec<Vec<A, c>, r> = when (matrix) {
+    case Matrix.rows(n, m, values) => values
+}
+
+public fun <A: Type u> matrixReplicate(rows: Nat, columns: Nat, value: A): Matrix<A, rows, columns> =
+    Matrix.rows<A, rows, columns>(vecReplicate(rows, vecReplicate(columns, value)))
+
+public fun <A: Type u, B: Type v, r: Nat, c: Nat> matrixMap(matrix: Matrix<A, r, c>, f: A -> B): Matrix<B, r, c> = when (matrix) {
+    case Matrix.rows(n, m, values) => Matrix.rows<B, n, m>(vecMap(values, { row: Vec<A, m> -> vecMap(row, f) }))
+}
+
+public fun <A: Type u, r: Nat, c: Nat> matrixFirstRow(matrix: Matrix<A, Succ(r), c>): Vec<A, c> = when (matrix) {
+    case Matrix.rows(n, m, values) => vecHead(values)
+}
+
+public fun <A: Type u, r: Nat, c: Nat> matrixHead(matrix: Matrix<A, Succ(r), Succ(c)>): A = when (matrix) {
+    case Matrix.rows(n, m, values) => vecHead(vecHead(values))
+}
+
+public theorem matrixRowsRows<A: Type u, r: Nat, c: Nat>(values: Vec<Vec<A, c>, r>):
+    matrixRows(Matrix.rows<A, r, c>(values)) == values by proof { @exact(refl) }
+
+public theorem matrixEta<A: Type u, r: Nat, c: Nat>(matrix: Matrix<A, r, c>):
+    Matrix.rows<A, r, c>(matrixRows(matrix)) == matrix by proof {
+    when (matrix) { case Matrix.rows(n, m, values) => @exact(refl) }
+}
+
+public theorem matrixRowsReplicate<A: Type u>(r: Nat, c: Nat, value: A):
+    matrixRows(matrixReplicate(r, c, value)) == vecReplicate(r, vecReplicate(c, value)) by proof { @exact(refl) }
+
+public theorem matrixMapRows<A: Type u, B: Type v, r: Nat, c: Nat>(values: Vec<Vec<A, c>, r>, f: A -> B):
+    matrixRows(matrixMap(Matrix.rows<A, r, c>(values), f)) == vecMap(values, { row: Vec<A, c> -> vecMap(row, f) }) by proof {
+    @exact(refl)
+}
+
+public theorem matrixMapIdentity<A: Type u, r: Nat, c: Nat>(matrix: Matrix<A, r, c>):
+    matrixMap(matrix, { value: A -> value }) == matrix by proof {
+    when (matrix) {
+        case Matrix.rows(n, m, values) => {
+            @rewrite(vecMapCongruence(values, { row: Vec<A, m> -> vecMap(row, { value: A -> value }) },
+                { row: Vec<A, m> -> row }, { row: Vec<A, m> -> vecMapIdentity(row) }))
+            @rewrite(vecMapIdentity(values))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem matrixMapComposition<A: Type u, B: Type v, C: Type w, r: Nat, c: Nat>(matrix: Matrix<A, r, c>, f: A -> B, g: B -> C):
+    matrixMap(matrixMap(matrix, f), g) == matrixMap(matrix, { value: A -> g(f(value)) }) by proof {
+    when (matrix) {
+        case Matrix.rows(n, m, values) => {
+            @rewrite(vecMapComposition(values, { row: Vec<A, m> -> vecMap(row, f) }, { row: Vec<B, m> -> vecMap(row, g) }))
+            @rewrite(vecMapCongruence(values, { row: Vec<A, m> -> vecMap(vecMap(row, f), g) },
+                { row: Vec<A, m> -> vecMap(row, { value: A -> g(f(value)) }) },
+                { row: Vec<A, m> -> vecMapComposition(row, f, g) }))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem matrixFirstRowMap<A: Type u, B: Type v, r: Nat, c: Nat>(matrix: Matrix<A, Succ(r), c>, f: A -> B):
+    matrixFirstRow(matrixMap(matrix, f)) == vecMap(matrixFirstRow(matrix), f) by proof {
+    when (matrix) {
+        case Matrix.rows(n, m, values) => { @rewrite(vecHeadMap(values, { row: Vec<A, m> -> vecMap(row, f) })) @exact(refl) }
+    }
+}
+
+public theorem matrixHeadMap<A: Type u, B: Type v, r: Nat, c: Nat>(matrix: Matrix<A, Succ(r), Succ(c)>, f: A -> B):
+    matrixHead(matrixMap(matrix, f)) == f(matrixHead(matrix)) by proof {
+    when (matrix) {
+        case Matrix.rows(n, m, values) => {
+            @rewrite(vecHeadMap(values, { row: Vec<A, m> -> vecMap(row, f) }))
+            @rewrite(vecHeadMap(vecHead(values), f))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem matrixHeadReplicate<A: Type u>(r: Nat, c: Nat, value: A):
+    matrixHead(matrixReplicate(Succ(r), Succ(c), value)) == value by proof { @exact(refl) }

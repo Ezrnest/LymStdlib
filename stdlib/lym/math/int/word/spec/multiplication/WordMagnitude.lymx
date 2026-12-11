@@ -1,0 +1,44 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.math.int.difference.*
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem wordSignedNegationFromBalance(low: Nat, magnitude: Nat, weight: Nat,
+    balance: plus(low, magnitude) == weight):
+    intFromDifference(low, weight) == intSignedMagnitude(true, magnitude) by proof {
+    @have(same, plus(low, magnitude) == plus(weight, Zero)) {
+        @rewrite(plusZeroRight(weight))
+        @exact(balance)
+    }
+    @exact(intDifferenceEq(low, weight, Zero, magnitude, same))
+}
+
+public theorem wordMagnitudeAsSigned<width: Nat>(bits: Vec<Bool, width>, negative: Bool):
+    wordInteger(SignedWord<width>(bits, negative)) ==
+        intSignedMagnitude(negative, wordUnsigned(Succ(width), wordMagnitude(bits, negative))) by proof {
+    when (negative) {
+        case false => {
+            @have(same, wordUnsigned(Succ(width), wordMagnitude(bits, false)) == wordUnsigned(width, bits)) {
+                @rewrite(wordUnsignedAppend(width, bits, false))
+                @exact(plusZeroRight(wordUnsigned(width, bits)))
+            }
+            @exact(congrArg({ value: Nat -> intFromDifference(value, Zero) },
+                wordUnsigned(width, bits), wordUnsigned(Succ(width), wordMagnitude(bits, false)),
+                eqSym(wordUnsigned(Succ(width), wordMagnitude(bits, false)), wordUnsigned(width, bits), same)))
+        }
+        case true => @exact(wordSignedNegationFromBalance(wordUnsigned(width, bits),
+            wordUnsigned(Succ(width), wordMagnitude(bits, true)), wordWeight(width), wordNegativeMagnitudeBalance(bits)))
+    }
+}

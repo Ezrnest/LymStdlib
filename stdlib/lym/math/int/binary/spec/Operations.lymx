@@ -1,0 +1,65 @@
+package lym.math.int.binary.spec
+
+import lym.math.int.difference.*
+import lym.core.*
+import lym.math.int.*
+import lym.math.int.binary.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.addition.wordSubWideExact
+import lym.math.int.word.spec.comparison.wordLessMatchesDifference
+import lym.math.int.word.spec.value.*
+import lym.math.nat.order.natLe
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem binaryIntegerSubtractExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    binaryIntegerValue(binaryIntegerSubtract(left, right)) == intSub(wordInteger(left), wordInteger(right)) by proof {
+    @exact(wordSubWideExact(left, right))
+}
+
+private theorem differenceIsNegative(positive: Nat):
+    (negative: Nat) -> natLe(Succ(positive), negative) ->
+    intIsNegative(intFromDifference(positive, negative)) == true by proof {
+    @induct(positive) {
+        case Zero => {
+            @intro(negative)
+            when (negative) {
+                case Zero => { @intro(impossible) when (impossible) {} }
+                case Succ(previous) => { @intro(strict) @exact(refl) }
+            }
+        }
+        case Succ(previousPositive) with ih => {
+            @intro(negative)
+            when (negative) {
+                case Zero => { @intro(impossible) when (impossible) {} }
+                case Succ(previousNegative) => { @intro(strict) @exact(ih(previousNegative, strict)) }
+            }
+        }
+    }
+}
+
+public theorem wordIsNegativeExact<width: Nat>(value: SignedWord<width>):
+    wordIsNegative(value) == intIsNegative(wordInteger(value)) by proof {
+    when (value) {
+        case SignedWord(bits, negative) => when (negative) {
+            case false => {
+                @exact(eqSym(intIsNegative(intFromDifference(wordUnsigned(width, bits), Zero)), false,
+                    congrArg<Int, Bool>(intIsNegative, intFromDifference(wordUnsigned(width, bits), Zero),
+                        Int.NonNeg(wordUnsigned(width, bits)), intDifferenceZeroRight(wordUnsigned(width, bits)))))
+            }
+            case true => {
+                @exact(eqSym(intIsNegative(wordInteger(SignedWord<width>(bits, true))), true,
+                    differenceIsNegative(wordUnsigned(width, bits), wordWeight(width), wordUnsignedBelowWeight(width, bits))))
+            }
+        }
+    }
+}
+
+public theorem binaryIntegerLessExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    binaryIntegerLess(left, right) == intIsNegative(intSub(wordInteger(left), wordInteger(right))) by proof {
+    @rewriteBack(wordSubWideExact(left, right))
+    @exact(eqTrans(wordLess(left, right), wordIsNegative(wordSubWide(left, right)),
+        intIsNegative(wordInteger(wordSubWide(left, right))), wordLessMatchesDifference(left, right),
+        wordIsNegativeExact(wordSubWide(left, right))))
+}

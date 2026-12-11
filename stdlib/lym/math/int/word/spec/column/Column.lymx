@@ -1,0 +1,89 @@
+package lym.math.int.word.spec.column
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.carry.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+
+public fun wordUnsignedMode(width: Nat, bits: Vec<Bool, width>, inverted: Bool): Nat #transparent = when (width) {
+    case Zero => Zero
+    case Succ(remaining) => {
+        val tail = wordUnsignedMode(remaining, vecTail(bits), inverted)
+        plus(wordBitValue(wordOperandBit(vecHead(bits), inverted)), plus(tail, tail))
+    }
+}
+
+public fun <width: Nat> wordUnsignedCarry(value: WordCarry<width>): Nat #transparent = when (value) {
+    case WordCarry(bits, carry) => plus(wordUnsigned(width, bits), wordSignWeight(width, carry))
+}
+
+public theorem wordUnsignedCarryPush<width: Nat>(value: WordCarry<width>, head: Bool):
+    wordUnsignedCarry(wordCarryPush(value, head)) == plus(wordBitValue(head), plus(wordUnsignedCarry(value), wordUnsignedCarry(value))) by proof {
+    when (value) {
+        case WordCarry(bits, carry) => {
+            @rewrite(wordSignWeightSucc(width, carry))
+            @rewrite(plusAssoc(wordBitValue(head), plus(wordUnsigned(width, bits), wordUnsigned(width, bits)),
+                plus(wordSignWeight(width, carry), wordSignWeight(width, carry))))
+            @rewrite(wordRegroup(wordUnsigned(width, bits), wordUnsigned(width, bits), wordSignWeight(width, carry), wordSignWeight(width, carry)))
+            @exact(refl)
+        }
+    }
+}
+
+private theorem wordRippleTailExactStep<remaining: Nat>(a: Bool, b: Bool, carry: Bool,
+    tail: WordCarry<remaining>, leftTail: Nat, rightTail: Nat,
+    higher: wordUnsignedCarry(tail) == plus(plus(leftTail, rightTail), wordBitValue(wordCarryBit(a, b, carry)))):
+    wordUnsignedCarry(wordCarryPush(tail, wordSumBit(a, b, carry))) ==
+    plus(plus(plus(wordBitValue(a), plus(leftTail, leftTail)), plus(wordBitValue(b), plus(rightTail, rightTail))), wordBitValue(carry)) by proof {
+    @rewrite(wordUnsignedCarryPush(tail, wordSumBit(a, b, carry)))
+    @exact(wordCarryFoldStep(wordBitValue(a), wordBitValue(b), wordBitValue(carry),
+        wordBitValue(wordSumBit(a, b, carry)), wordBitValue(wordCarryBit(a, b, carry)),
+        leftTail, rightTail, wordUnsignedCarry(tail), wordFullAdder(a, b, carry),
+        eqSym(wordUnsignedCarry(tail), plus(plus(leftTail, rightTail), wordBitValue(wordCarryBit(a, b, carry))), higher)))
+}
+
+public theorem wordRippleCarryExact(width: Nat):
+    (left: Vec<Bool, width>) -> (right: Vec<Bool, width>) -> (inverted: Bool) -> (carry: Bool) ->
+    wordUnsignedCarry(wordRippleCarry(width, left, right, inverted, carry)) ==
+        plus(plus(wordUnsigned(width, left), wordUnsignedMode(width, right, inverted)), wordBitValue(carry)) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(left) @intro(right) @intro(inverted) @intro(carry)
+            when (carry) { case false => @exact(refl) case true => @exact(refl) }
+        }
+        case Succ(remaining) with ih => {
+            @intro(left) @intro(right) @intro(inverted) @intro(carry)
+            @exact(wordRippleTailExactStep(vecHead(left), wordOperandBit(vecHead(right), inverted), carry,
+                wordRippleCarry(remaining, vecTail(left), vecTail(right), inverted,
+                    wordCarryBit(vecHead(left), wordOperandBit(vecHead(right), inverted), carry)),
+                wordUnsigned(remaining, vecTail(left)), wordUnsignedMode(remaining, vecTail(right), inverted),
+                ih(vecTail(left), vecTail(right), inverted, wordCarryBit(vecHead(left), wordOperandBit(vecHead(right), inverted), carry))))
+        }
+    }
+}
+
+private theorem wordUnsignedOrdinaryMode(width: Nat):
+    (bits: Vec<Bool, width>) -> wordUnsignedMode(width, bits, false) == wordUnsigned(width, bits) by proof {
+    @induct(width) {
+        case Zero => { @intro(bits) @exact(refl) }
+        case Succ(remaining) with ih => {
+            @intro(bits)
+            @exact(congrArg({ tail: Nat -> plus(wordBitValue(vecHead(bits)), plus(tail, tail)) },
+                wordUnsignedMode(remaining, vecTail(bits), false), wordUnsigned(remaining, vecTail(bits)), ih(vecTail(bits))))
+        }
+    }
+}
+
+public theorem wordAddWithCarryExact(width: Nat, left: Vec<Bool, width>, right: Vec<Bool, width>, carry: Bool):
+    wordUnsignedCarry(wordAddWithCarry(width, left, right, carry)) ==
+        plus(plus(wordUnsigned(width, left), wordUnsigned(width, right)), wordBitValue(carry)) by proof {
+    @rewriteBack(wordUnsignedOrdinaryMode(width, right))
+    @exact(wordRippleCarryExact(width, left, right, false, carry))
+}

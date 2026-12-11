@@ -1,0 +1,83 @@
+package lym.math.int.word.spec
+
+import lym.math.int.difference.*
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.value.*
+import lym.math.int.word.spec.carry.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+// Specification functions. Executing word arithmetic never expands these
+// unary mathematical natural numbers.
+public fun wordSignWeight(width: Nat, negative: Bool): Nat #transparent =
+    if (negative) { wordWeight(width) } else { Zero }
+
+public fun <width: Nat> wordInteger(value: SignedWord<width>): Int #transparent = when (value) {
+    case SignedWord(bits, negative) => intFromDifference(wordUnsigned(width, bits), wordSignWeight(width, negative))
+}
+
+public theorem wordSignWeightSucc(width: Nat, negative: Bool):
+    wordSignWeight(Succ(width), negative) == plus(wordSignWeight(width, negative), wordSignWeight(width, negative)) by proof {
+    when (negative) { case false => @exact(refl) case true => @exact(refl) }
+}
+
+private theorem wordUnsignedAppendColumn(bit: Nat, appended: Nat, tail: Nat, sign: Nat, high: Nat,
+    extended: appended == plus(tail, sign), doubled: high == plus(sign, sign)):
+    plus(bit, plus(appended, appended)) == plus(plus(bit, plus(tail, tail)), high) by proof {
+    @rewrite(extended)
+    @rewrite(wordRegroup(tail, sign, tail, sign))
+    @rewrite(doubled)
+    @exact(eqSym(plus(plus(bit, plus(tail, tail)), plus(sign, sign)),
+        plus(bit, plus(plus(tail, tail), plus(sign, sign))), plusAssoc(bit, plus(tail, tail), plus(sign, sign))))
+}
+
+public theorem wordUnsignedAppend(width: Nat):
+    (bits: Vec<Bool, width>) -> (bit: Bool) -> wordUnsigned(Succ(width), wordAppendBit(width, bits, bit)) ==
+    plus(wordUnsigned(width, bits), wordSignWeight(width, bit)) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits) @intro(bit)
+            when (bit) { case false => @exact(refl) case true => @exact(refl) }
+        }
+        case Succ(remaining) with ih => {
+            @intro(bits) @intro(bit)
+            when (bits) {
+                case Vec.cons(k, head, tail) => {
+                    @exact(wordUnsignedAppendColumn(wordBitValue(head),
+                        wordUnsigned(Succ(remaining), wordAppendBit(remaining, tail, bit)), wordUnsigned(remaining, tail),
+                        wordSignWeight(remaining, bit), wordSignWeight(Succ(remaining), bit),
+                        ih(tail, bit), wordSignWeightSucc(remaining, bit)))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordIntegerExtendParts<width: Nat>(bits: Vec<Bool, width>, negative: Bool):
+    intFromDifference(wordUnsigned(Succ(width), wordAppendBit(width, bits, negative)), wordSignWeight(Succ(width), negative)) ==
+    intFromDifference(wordUnsigned(width, bits), wordSignWeight(width, negative)) by proof {
+    @rewrite(wordUnsignedAppend(width, bits, negative))
+    @rewrite(wordSignWeightSucc(width, negative))
+    @rewrite(plusComm(wordUnsigned(width, bits), wordSignWeight(width, negative)))
+    @exact(intDifferenceShift(wordSignWeight(width, negative), wordUnsigned(width, bits), wordSignWeight(width, negative)))
+}
+
+public theorem wordIntegerSignExtend<width: Nat>(value: SignedWord<width>):
+    wordInteger(wordSignExtend(value)) == wordInteger(value) by proof {
+    when (value) { case SignedWord(bits, negative) => @exact(wordIntegerExtendParts(bits, negative)) }
+}
+
+public theorem wordIntegerBalance<width: Nat>(bits: Vec<Bool, width>, negative: Bool):
+    plus(intPositivePart(wordInteger(SignedWord<width>(bits, negative))), wordSignWeight(width, negative)) ==
+    plus(intNegativePart(wordInteger(SignedWord<width>(bits, negative))), wordUnsigned(width, bits)) by proof {
+    @exact(intDifferenceBalance(wordUnsigned(width, bits), wordSignWeight(width, negative)))
+}
+
+// `WordCarry` is an unsigned word followed by one extra high bit.

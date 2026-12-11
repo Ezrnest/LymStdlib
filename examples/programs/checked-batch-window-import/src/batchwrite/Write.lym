@@ -1,0 +1,32 @@
+package batchwrite
+
+import batchinput.ImportRow
+import lym.collections.*
+import lym.core.*
+import lym.program.buffer.scoped.*
+import lym.program.buffer.scoped.transition.*
+
+public fun rowCommands(rows: List<ImportRow>, slot: Nat): List<BufferWindowCommand<Nat>> #total = when (rows) {
+    case List.nil => []
+    case List.cons(Pair(cell, value), remaining) =>
+        List.cons<BufferWindowCommand<Nat>>(bufferWindowCommand(slot, cell, Option.some<Nat>(value)), rowCommands(remaining, slot))
+}
+
+public inductive class WindowRejected<scope: Nat, slot: Nat, start: Nat, count: Nat, before: ScopedHeap<Nat, scope>,
+    commands: List<BufferWindowCommand<Nat>>>(after: ScopedHeap<Nat, scope>, trace: List<BufferWindowEvent<Nat>>,
+    ordinal: Nat, command: BufferWindowCommand<Nat>,
+    history: ScopedWindowHistory<Nat, scope, slot, start, count, before, after, trace, commands, 1,
+        Option.some<ScopedWindowFault<Nat>>(scopedWindowFault(ordinal, command))>): Type
+
+public fun <scope: Nat, length: Nat>
+    applyRows(before: ScopedHeap<Nat, scope>, slot: Nat, start: Nat, count: Nat,
+    commands: List<BufferWindowCommand<Nat>>, access: ScopedBufferAccess<Nat, scope, before, slot, length>,
+    window: BufferWindow<length, start, count>):
+    Result<ScopedHeap<Nat, scope>, WindowRejected<scope, slot, start, count, before, commands>> #total {
+    val run = scopedRunWindow(before, slot, start, count, commands, access, window)
+    return resumeWindow(run,
+        { after, trace, history -> Result.ok<ScopedHeap<Nat, scope>, WindowRejected<scope, slot, start, count, before, commands>>(after) },
+        { after, trace, ordinal, command, history ->
+            Result.err<ScopedHeap<Nat, scope>, WindowRejected<scope, slot, start, count, before, commands>>(
+                WindowRejected<scope, slot, start, count, before, commands>(after, trace, ordinal, command, history)) })
+}

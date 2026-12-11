@@ -1,0 +1,95 @@
+package lym.math.nat.gcd
+
+import lym.math.nat.*
+import lym.math.nat.divisibility.*
+
+import lym.core.*
+import lym.logic.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public type CommonDivisor(divisor: Nat, left: Nat, right: Nat) =
+    And<Divides<divisor, left>, Divides<divisor, right>>
+
+public type SameCommonDivisors(left: Nat, right: Nat, currentLeft: Nat, currentRight: Nat) =
+    (divisor: Nat) -> Iff<CommonDivisor<divisor, left, right>, CommonDivisor<divisor, currentLeft, currentRight>>
+
+public type IsGcd(gcd: Nat, left: Nat, right: Nat) =
+    And<CommonDivisor<gcd, left, right>, (divisor: Nat) -> CommonDivisor<divisor, left, right> -> Divides<divisor, gcd>>
+
+public theorem sameCommonDivisorsRefl(left: Nat, right: Nat): SameCommonDivisors<left, right, left, right> by proof {
+    @intro(divisor)
+    @exact(iffRefl(CommonDivisor(divisor, left, right)))
+}
+
+public theorem sameCommonDivisorsTrans(a: Nat, b: Nat, x: Nat, y: Nat, u: Nat, v: Nat,
+    first: SameCommonDivisors<a, b, x, y>, second: SameCommonDivisors<x, y, u, v>):
+    SameCommonDivisors<a, b, u, v> by proof {
+    @intro(divisor)
+    @destruct(first(divisor), And(firstForward, firstBackward))
+    @destruct(second(divisor), And(secondForward, secondBackward))
+    @exact(And(
+        { common: CommonDivisor<divisor, a, b> -> secondForward(firstForward(common)) },
+        { common: CommonDivisor<divisor, u, v> -> firstBackward(secondBackward(common)) }))
+}
+
+public theorem euclidCommonDivisors(a: Nat, b: Nat, q: Nat, r: Nat,
+    equation: a == plus(times(b, q), r)): SameCommonDivisors<a, b, b, r> by proof {
+    @intro(divisor)
+    @have(forward, CommonDivisor<divisor, a, b> -> CommonDivisor<divisor, b, r>) {
+        @intro(And(dividesA, dividesB))
+        @have(dividesProduct, Divides<divisor, times(b, q)>) {
+            @exact(dividesTimesRight(divisor, b, dividesB, q))
+        }
+        @have(dividesSum, Divides<divisor, plus(times(b, q), r)>) {
+            @rewriteBack(equation) @exact(dividesA)
+        }
+        @exact(And(dividesB, dividesAddCancelLeft(divisor, times(b, q), r, dividesProduct, dividesSum)))
+    }
+    @have(backward, CommonDivisor<divisor, b, r> -> CommonDivisor<divisor, a, b>) {
+        @intro(And(dividesB, dividesR))
+        @have(dividesA, Divides<divisor, a>) {
+            @rewrite(equation)
+            @exact(dividesAdd(divisor, times(b, q), r, dividesTimesRight(divisor, b, dividesB, q), dividesR))
+        }
+        @exact(And(dividesA, dividesB))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem gcdFromCommonDivisorsZero(a: Nat, b: Nat, g: Nat, same: SameCommonDivisors<a, b, g, Zero>):
+    IsGcd<g, a, b> by proof {
+    @destruct(same(g), And(toExit, toOriginal))
+    @have(common, CommonDivisor<g, a, b>) {
+        @exact(toOriginal(And(dividesRefl(g), dividesZero(g))))
+    }
+    @have(greatest, (divisor: Nat) -> CommonDivisor<divisor, a, b> -> Divides<divisor, g>) {
+        @intro(divisor) @intro(original)
+        @destruct(same(divisor), And(forward, backward))
+        @destruct(forward(original), And(dividesGcd, dividesAtZero))
+        @exact(dividesGcd)
+    }
+    @exact(And(common, greatest))
+}
+
+public theorem gcdIffDivides(g: Nat, a: Nat, b: Nat, divisor: Nat, correct: IsGcd<g, a, b>):
+    Iff<Divides<divisor, g>, CommonDivisor<divisor, a, b>> by proof {
+    @destruct(correct, And(And(dividesA, dividesB), greatest))
+    @have(forward, Divides<divisor, g> -> CommonDivisor<divisor, a, b>) {
+        @intro(dividesGcd)
+        @exact(And(dividesTrans(divisor, g, a, dividesGcd, dividesA),
+            dividesTrans(divisor, g, b, dividesGcd, dividesB)))
+    }
+    @exact(And(forward, greatest(divisor)))
+}
+
+public theorem gcdFromCommonDivisorsOne(a: Nat, b: Nat, x: Nat, same: SameCommonDivisors<a, b, x, Succ(Zero)>):
+    IsGcd<Succ(Zero), a, b> by proof {
+    @have(greatest, (divisor: Nat) -> CommonDivisor<divisor, a, b> -> Divides<divisor, Succ(Zero)>) {
+        @intro(divisor) @intro(original)
+        @destruct(same(divisor), And(forward, backward))
+        @destruct(forward(original), And(dividesX, dividesOne))
+        @exact(dividesOne)
+    }
+    @exact(And(And(dividesOne(a), dividesOne(b)), greatest))
+}

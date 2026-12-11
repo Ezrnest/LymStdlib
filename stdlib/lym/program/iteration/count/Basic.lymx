@@ -1,0 +1,62 @@
+package lym.program.iteration.count
+
+import lym.collections.filter.*
+import lym.collections.daily.count.*
+import lym.program.iteration.*
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.math.nat.order.*
+import lym.text.*
+import lym.math.nat.*
+import lym.program.control.*
+import lym.core.Nat.Succ
+
+
+universe u, v, w
+
+public theorem iterationCountPrefixAt<A: Type u>(xs: List<A>, index: Nat, value: A,
+    at: listAtValue(xs, index, value), predicate: A -> Bool):
+    List.count(listTake(xs, Succ(index)), predicate) ==
+        when (predicate(value)) { case true => Succ(List.count(listTake(xs, index), predicate)); case false => List.count(listTake(xs, index), predicate) } by proof {
+    @have(valid, listInBounds(xs, index)) { @exact(listAtBounds(xs, index, value, at)) }
+    @have(same, value == listGet(xs, index, valid)) {
+        @exact(listAtUnique(xs, index, value, listGet(xs, index, valid), at, listGetAt(xs, index, valid)))
+    }
+    @rewrite(same)
+    @exact(listCountTakeSucc(xs, index, valid, predicate))
+}
+
+public theorem iterationFilterPrefixAt<A: Type u>(xs: List<A>, index: Nat, value: A,
+    at: listAtValue(xs, index, value), predicate: A -> Bool):
+    listSize(listFilter(listTake(xs, Succ(index)), predicate)) ==
+        when (predicate(value)) {
+            case true => Succ(listSize(listFilter(listTake(xs, index), predicate)))
+            case false => listSize(listFilter(listTake(xs, index), predicate))
+        } by proof {
+    @rewrite(listFilterSizeCount(listTake(xs, Succ(index)), predicate))
+    @rewrite(listFilterSizeCount(listTake(xs, index), predicate))
+    @exact(iterationCountPrefixAt(xs, index, value, at, predicate))
+}
+
+public theorem iterationCountAdvance<A: Type u>(xs: List<A>, index: Nat, value: A,
+    at: listAtValue(xs, index, value), predicate: A -> Bool, previous: Nat,
+    same: previous == List.count(listTake(xs, index), predicate)):
+    (when (predicate(value)) { case true => Succ(previous); case false => previous }) ==
+        List.count(listTake(xs, Succ(index)), predicate) by proof {
+    @rewrite(same)
+    @exact(eqSym(List.count(listTake(xs, Succ(index)), predicate),
+        when (predicate(value)) {
+            case true => Succ(List.count(listTake(xs, index), predicate))
+            case false => List.count(listTake(xs, index), predicate)
+        }, iterationCountPrefixAt(xs, index, value, at, predicate)))
+}
+
+public theorem iterationCountComplete<A: Type u>(xs: List<A>, predicate: A -> Bool, count: Nat,
+    same: count == List.count(listTake(xs, listSize(xs)), predicate)):
+    count == listSize(listFilter(xs, predicate)) by proof {
+    @exact(eqTrans(count, List.count(listTake(xs, listSize(xs)), predicate), listSize(listFilter(xs, predicate)), same,
+        eqTrans(List.count(listTake(xs, listSize(xs)), predicate), List.count(xs, predicate), listSize(listFilter(xs, predicate)),
+            congrArg({ values: List<A> -> List.count(values, predicate) }, listTake(xs, listSize(xs)), xs, listTakeSize(xs)),
+            eqSym(listSize(listFilter(xs, predicate)), List.count(xs, predicate), listFilterSizeCount(xs, predicate)))))
+}

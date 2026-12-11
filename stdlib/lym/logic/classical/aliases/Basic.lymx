@@ -1,0 +1,27 @@
+package lym.logic.classical.aliases
+
+import lym.logic.*
+import lym.logic.classical.negation.*
+
+universe u
+
+public theorem Classical.by_cases(p: Prop, q: Prop, positive: p -> q, negative: Not<p> -> q): q by proof {
+    @exact(by_cases(p, q, positive, negative))
+}
+
+public theorem Classical.by_contradiction(p: Prop, refuteNegative: Not<p> -> False): p by proof {
+    @exact(by_contradiction(p, refuteNegative))
+}
+
+// Both eliminations stay inside Prop; neither helper extracts data from Or/Nonempty.
+public theorem classicalDecidableNonempty(P: Prop): Nonempty<Decidable<P>> by proof {
+    when (em(P)) {
+        case Or.inl(proof) => @exact(Nonempty(Decidable.isTrue<P>(proof)))
+        case Or.inr(refutation) => @exact(Nonempty(Decidable.isFalse<P>(refutation)))
+    }
+}
+
+public theorem classicalNonemptyByContradiction<A: Sort u>(refuteEmpty: Not<A -> False>): Nonempty<A> by proof {
+    @exact(by_contradiction(Nonempty<A>, { absent: Not<Nonempty<A>> ->
+        refuteEmpty({ value: A -> absent(Nonempty(value)) }) }))
+}

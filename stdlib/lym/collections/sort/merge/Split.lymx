@@ -1,0 +1,102 @@
+package lym.collections.sort.merge
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+universe u
+
+// Maintain the floor and ceiling of half the current length in one traversal.
+private fun midpointPair(n: Nat): Pair<Nat, Nat> #transparent = when (n) {
+    case Zero => Pair<Nat, Nat>(Zero, Zero)
+    case Succ(previous) => {
+        val previousHalves = midpointPair(previous)
+        return Pair<Nat, Nat>(Pair.second(previousHalves), Succ(Pair.first(previousHalves)))
+    }
+}
+
+private theorem splitLeStep(left: Nat): (right: Nat) -> natLe(left, right) -> natLe(left, Succ(right)) by proof {
+    @induct(left) {
+        case Zero => { @intro(right) @intro(bound) @exact(True.intro) }
+        case Succ(previousLeft) with ih => {
+            @intro(right) when (right) {
+                case Zero => { @intro(impossible) when (impossible) {} }
+                case Succ(previousRight) => { @intro(bound) @exact(ih(previousRight, bound)) }
+            }
+        }
+    }
+}
+
+private theorem midpointPairBound(n: Nat):
+    And<natLe(Pair.first(midpointPair(n)), n), natLe(Pair.second(midpointPair(n)), n)> by proof {
+    @induct(n) {
+        case Zero => @exact(And(True.intro, True.intro))
+        case Succ(previous) with ih => {
+            @destruct(ih, And(lowerBound, upperBound))
+            @exact(And(splitLeStep(Pair.second(midpointPair(previous)), previous, upperBound), lowerBound))
+        }
+    }
+}
+
+private theorem listTakeSizeAtBound<A: Type u>(xs: List<A>):
+    (count: Nat) -> natLe(count, listSize(xs)) -> listSize(listTake(xs, count)) == count by proof {
+    @induct(xs) {
+        case List.nil => {
+            @intro(count) when (count) {
+                case Zero => { @intro(bound) @exact(refl) }
+                case Succ(previous) => { @intro(impossible) when (impossible) {} }
+            }
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(count) when (count) {
+                case Zero => { @intro(bound) @exact(refl) }
+                case Succ(previous) => { @intro(bound) @rewrite(ih(previous, bound)) @exact(refl) }
+            }
+        }
+    }
+}
+
+private theorem listDropSizeLe<A: Type u>(xs: List<A>):
+    (count: Nat) -> natLe(listSize(listDrop(xs, count)), listSize(xs)) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(count) @exact(True.intro) }
+        case List.cons(head, tail) with ih => {
+            @intro(count) when (count) {
+                case Zero => { @exact(natLeReflexive(listSize(List.cons<A>(head, tail)))) }
+                case Succ(previous) => {
+                    @exact(splitLeStep(listSize(listDrop(tail, previous)), listSize(tail), ih(previous)))
+                }
+            }
+        }
+    }
+}
+
+public fun <A: Type u> listSplitMiddle(xs: List<A>): Pair.{u + 1, u + 1}<List<A>, List<A>> #transparent {
+    val middle = Pair.first(midpointPair(listSize(xs)))
+    return Pair<List<A>, List<A>>(listTake(xs, middle), listDrop(xs, middle))
+}
+
+public theorem listSplitMiddleAppend<A: Type u>(xs: List<A>):
+    listAppend(Pair.first(listSplitMiddle(xs)), Pair.second(listSplitMiddle(xs))) == xs by proof {
+    @exact(listTakeDrop(xs, Pair.first(midpointPair(listSize(xs)))))
+}
+
+public theorem listSplitMiddleLeftSmaller<A: Type u>(head: A, next: A, tail: List<A>):
+    natLe(Succ(listSize(Pair.first(listSplitMiddle(List.cons<A>(head, List.cons<A>(next, tail)))))),
+        listSize(List.cons<A>(head, List.cons<A>(next, tail)))) by proof {
+    @destruct(midpointPairBound(listSize(tail)), And(lowerBound, upperBound))
+    @have(indexWithin, natLe(Pair.first(midpointPair(listSize(tail))), listSize(List.cons<A>(next, tail)))) {
+        @exact(splitLeStep(Pair.first(midpointPair(listSize(tail))), listSize(tail), lowerBound))
+    }
+    @rewrite(listTakeSizeAtBound(List.cons<A>(next, tail), Pair.first(midpointPair(listSize(tail))), indexWithin))
+    @exact(lowerBound)
+}
+
+public theorem listSplitMiddleRightSmaller<A: Type u>(head: A, next: A, tail: List<A>):
+    natLe(Succ(listSize(Pair.second(listSplitMiddle(List.cons<A>(head, List.cons<A>(next, tail)))))),
+        listSize(List.cons<A>(head, List.cons<A>(next, tail)))) by proof {
+    @exact(listDropSizeLe(List.cons<A>(next, tail), Pair.first(midpointPair(listSize(tail)))))
+}

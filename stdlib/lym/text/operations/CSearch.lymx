@@ -1,0 +1,396 @@
+package lym.text.operations
+
+import lym.collections.reverse.*
+import lym.text.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.nat.order.*
+import lym.collections.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public fun textPrefixUnits(prefix: List<Char>, units: List<Char>): Bool = when (prefix) {
+    case List.nil => true
+    case List.cons(head, tail) => when (units) {
+        case List.nil => false
+        case List.cons(otherHead, otherTail) => boolAnd(charEqual(head, otherHead), textPrefixUnits(tail, otherTail))
+    }
+}
+
+public fun textStartsWith(value: String, prefix: String): Bool = textPrefixUnits(prefix.units, value.units)
+
+public fun textEndsWith(value: String, suffix: String): Bool = textPrefixUnits(listReverse(suffix.units), listReverse(value.units))
+
+public fun textIndexUnits(units: List<Char>, needle: List<Char>): Option<Nat> = when (units) {
+    case List.nil => when (textPrefixUnits(needle, List.nil<Char>)) {
+        case true => Option.some<Nat>(Zero)
+        case false => Option.none<Nat>
+    }
+    case List.cons(head, tail) => when (textPrefixUnits(needle, List.cons<Char>(head, tail))) {
+        case true => Option.some<Nat>(Zero)
+        case false => Option.map(textIndexUnits(tail, needle), { position: Nat -> Succ(position) })
+    }
+}
+
+public fun String.indexOfOrNone(needle: String): Option<Size> =
+    Option.map(textIndexUnits(this.units, needle.units), { position: Nat -> Size(position) })
+
+public fun textContains(value: String, needle: String): Bool = textIndexUnits(value.units, needle.units).isSome()
+
+public theorem textIndexOfOrNoneToNat(value: String, needle: String):
+    Option.map(value.indexOfOrNone(needle), { position: Size -> position.toNat }) == textIndexUnits(value.units, needle.units) by proof {
+    @rewrite(optionMapCompose(textIndexUnits(value.units, needle.units),
+        { position: Nat -> Size(position) }, { position: Size -> position.toNat }))
+    @exact(optionMapIdentity(textIndexUnits(value.units, needle.units)))
+}
+
+public theorem textPrefixAppend(prefix: List<Char>):
+    (suffix: List<Char>) -> textPrefixUnits(prefix, listAppend(prefix, suffix)) == true by proof {
+    @induct(prefix) {
+        case List.nil => { @intro(suffix) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(suffix) @rewrite(charEqualSelf(head)) @rewrite(ih(suffix)) @exact(refl)
+        }
+    }
+}
+
+public theorem textPrefixSound(prefix: List<Char>):
+    (units: List<Char>) -> textPrefixUnits(prefix, units) == true ->
+        Exists<List<Char>, { suffix: List<Char> -> units == listAppend(prefix, suffix) }> by proof {
+    @induct(prefix) {
+        case List.nil => { @intro(units) @intro(accepted) @exact(Exists(units, eqRefl(units))) }
+        case List.cons(head, tail) with ih => {
+            @intro(units) when (units) {
+                case List.nil => { @intro(impossible) when (impossible) {} }
+                case List.cons(otherHead, otherTail) => {
+                    @intro(accepted)
+                    @destruct(boolAndTrueIff(charEqual(head, otherHead), textPrefixUnits(tail, otherTail)), And(forward, backward))
+                    @destruct(forward(accepted), And(headAccepted, tailAccepted))
+                    @destruct(ih(otherTail, tailAccepted), Exists(suffix, sameTail))
+                    @have(same, List.cons<Char>(otherHead, otherTail) == listAppend(List.cons<Char>(head, tail), suffix)) {
+                        @rewrite(charEqualSound(head, otherHead, headAccepted))
+                        @rewrite(sameTail)
+                        @exact(refl)
+                    }
+                    @exact(Exists(suffix, same))
+                }
+            }
+        }
+    }
+}
+
+public theorem textPrefixIff(prefix: List<Char>, units: List<Char>):
+    Iff<textPrefixUnits(prefix, units) == true,
+        Exists<List<Char>, { suffix: List<Char> -> units == listAppend(prefix, suffix) }>> by proof {
+    @have(backward, Exists<List<Char>, { suffix: List<Char> -> units == listAppend(prefix, suffix) }> -> textPrefixUnits(prefix, units) == true) {
+        @intro(Exists(suffix, same)) @rewrite(same) @exact(textPrefixAppend(prefix, suffix))
+    }
+    @exact(And({ accepted: textPrefixUnits(prefix, units) == true -> textPrefixSound(prefix, units, accepted) }, backward))
+}
+
+public theorem textStartsWithEmpty(value: String): textStartsWith(value, textEmpty) == true by proof { @exact(refl) }
+
+public theorem textEndsWithEmpty(value: String): textEndsWith(value, textEmpty) == true by proof { @exact(refl) }
+
+public theorem textIndexEmpty(units: List<Char>): textIndexUnits(units, List.nil<Char>) == Option.some<Nat>(Zero) by proof {
+    when (units) { case List.nil => @exact(refl); case List.cons(head, tail) => @exact(refl) }
+}
+
+public theorem textContainsEmpty(value: String): textContains(value, textEmpty) == true by proof {
+    @rewrite(textIndexEmpty(value.units)) @exact(refl)
+}
+
+// A match at an index is defined by dropping that many original code units.
+public fun textMatchUnits(units: List<Char>, needle: List<Char>, index: Nat): Prop = when (index) {
+    case Zero => textPrefixUnits(needle, units) == true
+    case Succ(previous) => when (units) {
+        case List.nil => False
+        case List.cons(head, tail) => textMatchUnits(tail, needle, previous)
+    }
+}
+
+public theorem textOptionSuccSome(value: Option<Nat>):
+    (index: Nat) -> Option.map(value, { position: Nat -> Succ(position) }) == Option.some<Nat>(index) ->
+        Exists<Nat, { previous: Nat -> And<value == Option.some<Nat>(previous), Succ(previous) == index> }> by proof {
+    when (value) {
+        case Option.none => { @intro(index) @intro(impossible) when (impossible) {} }
+        case Option.some(previous) => {
+            @intro(index) @intro(same)
+            @exact(Exists(previous, And(eqRefl(Option.some<Nat>(previous)), optionSomeInjective(Succ(previous), index, same))))
+        }
+    }
+}
+
+public theorem textIndexSound(units: List<Char>, needle: List<Char>):
+    (index: Nat) -> textIndexUnits(units, needle) == Option.some<Nat>(index) -> textMatchUnits(units, needle, index) by proof {
+    @induct(units) {
+        case List.nil => {
+            when (boolCases(textPrefixUnits(needle, List.nil<Char>))) {
+                case Or.inl(hit) => {
+                    @rewrite(hit) @intro(index) @intro(found)
+                    @have(same, Zero == index) { @exact(optionSomeInjective(Zero, index, found)) }
+                    @rewriteBack(same) @exact(hit)
+                }
+                case Or.inr(miss) => { @rewrite(miss) @intro(index) @intro(impossible) when (impossible) {} }
+            }
+        }
+        case List.cons(head, tail) with ih => {
+            when (boolCases(textPrefixUnits(needle, List.cons<Char>(head, tail)))) {
+                case Or.inl(hit) => {
+                    @rewrite(hit) @intro(index) @intro(found)
+                    @have(same, Zero == index) { @exact(optionSomeInjective(Zero, index, found)) }
+                    @rewriteBack(same) @exact(hit)
+                }
+                case Or.inr(miss) => {
+                    @rewrite(miss) @intro(index) @intro(found)
+                    @destruct(textOptionSuccSome(textIndexUnits(tail, needle), index, found), Exists(previous, And(inTail, same)))
+                    @rewriteBack(same) @exact(ih(previous, inTail))
+                }
+            }
+        }
+    }
+}
+
+public fun textFirstMatchUnits(units: List<Char>, needle: List<Char>, index: Nat): Prop = when (index) {
+    case Zero => textPrefixUnits(needle, units) == true
+    case Succ(previous) => when (units) {
+        case List.nil => False
+        case List.cons(head, tail) => And<textPrefixUnits(needle, units) == false, textFirstMatchUnits(tail, needle, previous)>
+    }
+}
+
+public theorem textIndexConsMiss(head: Char, tail: List<Char>, needle: List<Char>,
+    miss: textPrefixUnits(needle, List.cons<Char>(head, tail)) == false):
+    textIndexUnits(List.cons<Char>(head, tail), needle) == Option.map(textIndexUnits(tail, needle), { position: Nat -> Succ(position) }) by proof {
+    @rewrite(miss) @exact(refl)
+}
+
+public theorem textFirstIndexSound(units: List<Char>, needle: List<Char>):
+    (index: Nat) -> textIndexUnits(units, needle) == Option.some<Nat>(index) -> textFirstMatchUnits(units, needle, index) by proof {
+    @induct(units) {
+        case List.nil => {
+            when (boolCases(textPrefixUnits(needle, List.nil<Char>))) {
+                case Or.inl(hit) => {
+                    @rewrite(hit) @intro(index) @intro(found)
+                    @have(same, Zero == index) { @exact(optionSomeInjective(Zero, index, found)) }
+                    @rewriteBack(same) @exact(hit)
+                }
+                case Or.inr(miss) => { @rewrite(miss) @intro(index) @intro(impossible) when (impossible) {} }
+            }
+        }
+        case List.cons(head, tail) with ih => {
+            when (boolCases(textPrefixUnits(needle, List.cons<Char>(head, tail)))) {
+                case Or.inl(hit) => {
+                    @rewrite(hit) @intro(index) @intro(found)
+                    @have(same, Zero == index) { @exact(optionSomeInjective(Zero, index, found)) }
+                    @rewriteBack(same) @exact(hit)
+                }
+                case Or.inr(miss) => {
+                    @intro(index) @intro(found)
+                    @have(next, Option.map(textIndexUnits(tail, needle), { position: Nat -> Succ(position) }) == Option.some<Nat>(index)) {
+                        @exact(eqTrans(Option.map(textIndexUnits(tail, needle), { position: Nat -> Succ(position) }),
+                            textIndexUnits(List.cons<Char>(head, tail), needle), Option.some<Nat>(index),
+                            eqSym(textIndexUnits(List.cons<Char>(head, tail), needle),
+                                Option.map(textIndexUnits(tail, needle), { position: Nat -> Succ(position) }),
+                                textIndexConsMiss(head, tail, needle, miss)), found))
+                    }
+                    @destruct(textOptionSuccSome(textIndexUnits(tail, needle), index, next), Exists(previous, And(inTail, same)))
+                    @have(first, textFirstMatchUnits(List.cons<Char>(head, tail), needle, Succ(previous))) {
+                        @exact(And(miss, ih(previous, inTail)))
+                    }
+                    @rewriteBack(same) @exact(first)
+                }
+            }
+        }
+    }
+}
+
+public theorem textFirstMatchComputes(index: Nat):
+    (units: List<Char>) -> (needle: List<Char>) -> textFirstMatchUnits(units, needle, index) ->
+        textIndexUnits(units, needle) == Option.some<Nat>(index) by proof {
+    @induct(index) {
+        case Zero => {
+            @intro(units) @intro(needle) when (units) {
+                case List.nil => { @intro(hit) @rewrite(hit) @exact(refl) }
+                case List.cons(head, tail) => { @intro(hit) @rewrite(hit) @exact(refl) }
+            }
+        }
+        case Succ(previous) with ih => {
+            @intro(units) @intro(needle) when (units) {
+                case List.nil => { @intro(impossible) when (impossible) {} }
+                case List.cons(head, tail) => {
+                    @intro(And(miss, rest))
+                    @rewrite(miss) @rewrite(ih(tail, needle, rest)) @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+public theorem textFirstIndexIff(units: List<Char>, needle: List<Char>, index: Nat):
+    Iff<textIndexUnits(units, needle) == Option.some<Nat>(index), textFirstMatchUnits(units, needle, index)> by proof {
+    @exact(And({ found: textIndexUnits(units, needle) == Option.some<Nat>(index) -> textFirstIndexSound(units, needle, index, found) },
+        { first: textFirstMatchUnits(units, needle, index) -> textFirstMatchComputes(index, units, needle, first) }))
+}
+
+public theorem textFirstMatchContent(index: Nat):
+    (units: List<Char>) -> (needle: List<Char>) -> textFirstMatchUnits(units, needle, index) ->
+        Exists<List<Char>, { prefix: List<Char> -> Exists<List<Char>, { suffix: List<Char> ->
+            And<listSize(prefix) == index, units == listAppend(prefix, listAppend(needle, suffix))> }> }> by proof {
+    @induct(index) {
+        case Zero => {
+            @intro(units) @intro(needle) @intro(hit)
+            @destruct(textPrefixSound(needle, units, hit), Exists(suffix, same))
+            @exact(Exists(List.nil<Char>, Exists(suffix, And(eqRefl(Zero), same))))
+        }
+        case Succ(previous) with ih => {
+            @intro(units) @intro(needle) when (units) {
+                case List.nil => { @intro(impossible) when (impossible) {} }
+                case List.cons(head, tail) => {
+                    @intro(And(miss, rest))
+                    @destruct(ih(tail, needle, rest), Exists(prefix, Exists(suffix, And(length, same))))
+                    @have(headLength, listSize(List.cons<Char>(head, prefix)) == Succ(previous)) {
+                        @exact(congrArg({ n: Nat -> Succ(n) }, listSize(prefix), previous, length))
+                    }
+                    @have(content, List.cons<Char>(head, tail) == listAppend(List.cons<Char>(head, prefix), listAppend(needle, suffix))) {
+                        @exact(congrArg({ units: List<Char> -> List.cons<Char>(head, units) }, tail,
+                            listAppend(prefix, listAppend(needle, suffix)), same))
+                    }
+                    @exact(Exists(List.cons<Char>(head, prefix), Exists(suffix, And(headLength, content))))
+                }
+            }
+        }
+    }
+}
+
+public theorem textIndexConsHit(head: Char, tail: List<Char>, needle: List<Char>,
+    hit: textPrefixUnits(needle, List.cons<Char>(head, tail)) == true):
+    textIndexUnits(List.cons<Char>(head, tail), needle) == Option.some<Nat>(Zero) by proof {
+    @rewrite(hit) @exact(refl)
+}
+
+public theorem textMatchCompletes(index: Nat):
+    (units: List<Char>) -> (needle: List<Char>) -> textMatchUnits(units, needle, index) ->
+        Exists<Nat, { found: Nat -> textIndexUnits(units, needle) == Option.some<Nat>(found) }> by proof {
+    @induct(index) {
+        case Zero => {
+            @intro(units) @intro(needle) when (units) {
+                case List.nil => { @intro(hit) @rewrite(hit) @exact(Exists(Zero, eqRefl(Option.some<Nat>(Zero)))) }
+                case List.cons(head, tail) => { @intro(hit) @exact(Exists(Zero, textIndexConsHit(head, tail, needle, hit))) }
+            }
+        }
+        case Succ(previous) with ih => {
+            @intro(units) @intro(needle) when (units) {
+                case List.nil => { @intro(impossible) when (impossible) {} }
+                case List.cons(head, tail) => {
+                    @intro(matchAt)
+                    when (boolCases(textPrefixUnits(needle, List.cons<Char>(head, tail)))) {
+                        case Or.inl(hit) => @exact(Exists(Zero, textIndexConsHit(head, tail, needle, hit)))
+                        case Or.inr(miss) => {
+                            @destruct(ih(tail, needle, matchAt), Exists(found, foundAt))
+                            @have(path, textIndexUnits(List.cons<Char>(head, tail), needle) == Option.some<Nat>(Succ(found))) {
+                                @exact(eqTrans(textIndexUnits(List.cons<Char>(head, tail), needle),
+                                    Option.map(textIndexUnits(tail, needle), { position: Nat -> Succ(position) }),
+                                    Option.some<Nat>(Succ(found)), textIndexConsMiss(head, tail, needle, miss),
+                                    congrArg({ result: Option<Nat> -> Option.map(result, { position: Nat -> Succ(position) }) },
+                                        textIndexUnits(tail, needle), Option.some<Nat>(found), foundAt)))
+                            }
+                            @exact(Exists(Succ(found), path))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem textIndexNoneIffNoMatch(units: List<Char>, needle: List<Char>):
+    Iff<textIndexUnits(units, needle) == Option.none<Nat>,
+        Not<Exists<Nat, { index: Nat -> textMatchUnits(units, needle, index) }>>> by proof {
+    @have(forward, textIndexUnits(units, needle) == Option.none<Nat> ->
+        Not<Exists<Nat, { index: Nat -> textMatchUnits(units, needle, index) }>>) {
+        @intro(none) @intro(Exists(index, matches))
+        @destruct(textMatchCompletes(index, units, needle, matches), Exists(found, path))
+        @have(impossible, Option.none<Nat> == Option.some<Nat>(found)) {
+            @exact(eqTrans(Option.none<Nat>, textIndexUnits(units, needle), Option.some<Nat>(found),
+                eqSym(textIndexUnits(units, needle), Option.none<Nat>, none), path))
+        }
+        when (impossible) {}
+    }
+    @have(backward, Not<Exists<Nat, { index: Nat -> textMatchUnits(units, needle, index) }>> ->
+        textIndexUnits(units, needle) == Option.none<Nat>) {
+        @intro(noMatch)
+        @have(byResult, (result: Option<Nat>) -> textIndexUnits(units, needle) == result -> result == Option.none<Nat>) {
+            @intro(result) when (result) {
+                case Option.none => { @intro(same) @exact(refl) }
+                case Option.some(index) => {
+                    @intro(same)
+                    @have(absurd, False) { @exact(noMatch(Exists(index, textIndexSound(units, needle, index, same)))) }
+                    when (absurd) {}
+                }
+            }
+        }
+        @exact(byResult(textIndexUnits(units, needle), eqRefl(textIndexUnits(units, needle))))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem textFirstMatchBounds(index: Nat):
+    (units: List<Char>) -> (needle: List<Char>) -> textFirstMatchUnits(units, needle, index) ->
+        natLe(index, listSize(units)) by proof {
+    @induct(index) {
+        case Zero => { @intro(units) @intro(needle) @intro(hit) @exact(True.intro) }
+        case Succ(previous) with ih => {
+            @intro(units) @intro(needle) when (units) {
+                case List.nil => { @intro(impossible) when (impossible) {} }
+                case List.cons(head, tail) => { @intro(And(miss, rest)) @exact(ih(tail, needle, rest)) }
+            }
+        }
+    }
+}
+
+public theorem textIndexOfBounds(value: String, needle: String, index: Nat,
+    found: textIndexUnits(value.units, needle.units) == Option.some<Nat>(index)):
+    natLe(index, textLength(value)) by proof {
+    @exact(textFirstMatchBounds(index, value.units, needle.units,
+        textFirstIndexSound(value.units, needle.units, index, found)))
+}
+
+public theorem textIndexOfContent(value: String, needle: String, index: Nat,
+    found: textIndexUnits(value.units, needle.units) == Option.some<Nat>(index)):
+    Exists<List<Char>, { prefix: List<Char> -> Exists<List<Char>, { suffix: List<Char> ->
+        And<listSize(prefix) == index, value.units == listAppend(prefix, listAppend(needle.units, suffix))> }> }> by proof {
+    @exact(textFirstMatchContent(index, value.units, needle.units,
+        textFirstIndexSound(value.units, needle.units, index, found)))
+}
+
+public theorem textEndsWithIff(value: String, suffix: String):
+    Iff<textEndsWith(value, suffix) == true,
+        Exists<List<Char>, { prefix: List<Char> -> value.units == listAppend(prefix, suffix.units) }>> by proof {
+    @have(forward, textEndsWith(value, suffix) == true ->
+        Exists<List<Char>, { prefix: List<Char> -> value.units == listAppend(prefix, suffix.units) }>) {
+        @intro(hit)
+        @destruct(textPrefixSound(listReverse(suffix.units), listReverse(value.units), hit), Exists(remaining, same))
+        @have(reversed, listReverse(listReverse(value.units)) == listReverse(listAppend(listReverse(suffix.units), remaining))) {
+            @exact(congrArg({ units: List<Char> -> listReverse(units) }, listReverse(value.units),
+                listAppend(listReverse(suffix.units), remaining), same))
+        }
+        @have(path, value.units == listAppend(listReverse(remaining), suffix.units)) {
+            @rewriteBack(listReverseInvolution(value.units))
+            @rewriteBack(listReverseInvolution(suffix.units))
+            @rewriteBack(listReverseAppend(listReverse(suffix.units), remaining))
+            @exact(reversed)
+        }
+        @exact(Exists(listReverse(remaining), path))
+    }
+    @have(backward, Exists<List<Char>, { prefix: List<Char> -> value.units == listAppend(prefix, suffix.units) }> ->
+        textEndsWith(value, suffix) == true) {
+        @intro(Exists(prefix, same))
+        @rewrite(same)
+        @rewrite(listReverseAppend(prefix, suffix.units))
+        @exact(textPrefixAppend(listReverse(suffix.units), listReverse(prefix)))
+    }
+    @exact(And(forward, backward))
+}

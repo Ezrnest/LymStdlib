@@ -1,0 +1,49 @@
+package lym.logic.classical.demorgan
+
+import lym.logic.*
+import lym.logic.classical.negation.*
+
+// Only the three non-Xor De Morgan declarations at Basic.lean:415-421 are covered here.
+public theorem not_and_or(a: Prop, b: Prop): Iff<Not<And<a, b>>, Or<Not<a>, Not<b>>> by proof {
+    @have(forward, Not<And<a, b>> -> Or<Not<a>, Not<b>>) {
+        @intro(noBoth)
+        when (em(a)) {
+            case Or.inl(ha) => @exact(Or.inr<Not<a>, Not<b>>({ hb: b -> noBoth(And(ha, hb)) }))
+            case Or.inr(na) => @exact(Or.inl<Not<a>, Not<b>>(na))
+        }
+    }
+    @have(backward, Or<Not<a>, Not<b>> -> Not<And<a, b>>) {
+        @intro(either) @intro(And(ha, hb))
+        @exact(orElim(Not<a>, Not<b>, False, either, { na: Not<a> -> na(ha) }, { nb: Not<b> -> nb(hb) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem or_iff_not_and_not(a: Prop, b: Prop): Iff<Or<a, b>, Not<And<Not<a>, Not<b>>>> by proof {
+    @have(forward, Or<a, b> -> Not<And<Not<a>, Not<b>>>) {
+        @intro(either) @intro(And(na, nb))
+        @exact(orElim(a, b, False, either, { ha: a -> na(ha) }, { hb: b -> nb(hb) }))
+    }
+    @have(backward, Not<And<Not<a>, Not<b>>> -> Or<a, b>) {
+        @intro(noNeither)
+        when (em(a)) {
+            case Or.inl(ha) => @exact(Or.inl<a, b>(ha))
+            case Or.inr(na) => @exact(Or.inr<a, b>(by_contradiction(b, { nb: Not<b> -> noNeither(And(na, nb)) })))
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem and_iff_not_or_not(a: Prop, b: Prop): Iff<And<a, b>, Not<Or<Not<a>, Not<b>>>> by proof {
+    @have(forward, And<a, b> -> Not<Or<Not<a>, Not<b>>>) {
+        @intro(And(ha, hb)) @intro(either)
+        @exact(orElim(Not<a>, Not<b>, False, either, { na: Not<a> -> na(ha) }, { nb: Not<b> -> nb(hb) }))
+    }
+    @have(backward, Not<Or<Not<a>, Not<b>>> -> And<a, b>) {
+        @intro(noEither)
+        @exact(And<a, b>(
+            by_contradiction(a, { na: Not<a> -> noEither(Or.inl<Not<a>, Not<b>>(na)) }),
+            by_contradiction(b, { nb: Not<b> -> noEither(Or.inr<Not<a>, Not<b>>(nb)) })))
+    }
+    @exact(And(forward, backward))
+}

@@ -1,0 +1,5 @@
+package lym.text.operators
+
+import lym.text.textConcat
+
+public operator("+", infixl) fun textAdd(left: String, right: String): String = textConcat(left, right)

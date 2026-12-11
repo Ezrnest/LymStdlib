@@ -1,0 +1,141 @@
+package lym.text.decimal.bits
+
+import lym.collections.reverse.*
+import lym.collections.*
+import lym.core.*
+import lym.math.int.word.bits.list.value.wordListConsKnownValue
+import lym.math.int.word.bits.list.value.wordListValue
+import lym.math.int.word.circuit.wordBitValue
+import lym.math.nat.*
+import lym.text.*
+import lym.text.decimal.model.*
+import lym.core.Nat.Zero
+
+private theorem decimalDigitBitsValue(digit: DecimalDigit): wordListValue(decimalDigitBits(digit)) == decimalDigitValue(digit) by proof {
+    when (digit) {
+        case DecimalDigit.zero => @exact(refl)
+        case DecimalDigit.one => @exact(refl)
+        case DecimalDigit.two => @exact(refl)
+        case DecimalDigit.three => @exact(refl)
+        case DecimalDigit.four => @exact(refl)
+        case DecimalDigit.five => @exact(refl)
+        case DecimalDigit.six => @exact(refl)
+        case DecimalDigit.seven => @exact(refl)
+        case DecimalDigit.eight => @exact(refl)
+        case DecimalDigit.nine => @exact(refl)
+    }
+}
+
+private theorem decimalCarryColumn(carry: DecimalDigit, bit: Bool):
+    plus(wordBitValue(decimalCarryBit(carry)), plus(decimalDigitValue(decimalNextCarry(carry, bit)),
+        decimalDigitValue(decimalNextCarry(carry, bit)))) ==
+        plus(decimalDigitValue(carry), times(decimalTen, wordBitValue(bit))) by proof {
+    when (carry) {
+        case DecimalDigit.zero => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.one => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.two => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.three => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.four => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.five => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.six => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.seven => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.eight => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case DecimalDigit.nine => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+    }
+}
+
+private theorem decimalCarryDistribute(output: Nat, next: Nat, product: Nat):
+    plus(output, plus(plus(next, product), plus(next, product))) ==
+        plus(plus(output, plus(next, next)), plus(product, product)) by proof {
+    @rewrite(plusAssoc(next, product, plus(next, product)))
+    @rewrite(plusCommMiddle(product, next, product))
+    @rewrite(plusAssoc(output, plus(next, next), plus(product, product)))
+    @rewrite(plusAssoc(next, next, plus(product, product)))
+    @exact(refl)
+}
+
+private theorem decimalCarryStepValue(carry: DecimalDigit, bit: Bool, tail: Nat):
+    plus(wordBitValue(decimalCarryBit(carry)),
+        plus(plus(decimalDigitValue(decimalNextCarry(carry, bit)), times(decimalTen, tail)),
+            plus(decimalDigitValue(decimalNextCarry(carry, bit)), times(decimalTen, tail)))) ==
+        plus(decimalDigitValue(carry), times(decimalTen, plus(wordBitValue(bit), plus(tail, tail)))) by proof {
+    @rewrite(decimalCarryDistribute(wordBitValue(decimalCarryBit(carry)), decimalDigitValue(decimalNextCarry(carry, bit)), times(decimalTen, tail)))
+    @rewrite(decimalCarryColumn(carry, bit))
+    @rewrite(timesPlusRight(decimalTen, wordBitValue(bit), plus(tail, tail)))
+    @rewrite(timesPlusRight(decimalTen, tail, tail))
+    @rewrite(plusAssoc(decimalDigitValue(carry), times(decimalTen, wordBitValue(bit)),
+        plus(times(decimalTen, tail), times(decimalTen, tail))))
+    @exact(refl)
+}
+
+private theorem decimalBitStepValue(bits: List<Bool>):
+    (carry: DecimalDigit) -> wordListValue(decimalBitStep(carry, bits)) ==
+        plus(decimalDigitValue(carry), times(decimalTen, wordListValue(bits))) by proof {
+    @induct(bits) {
+        case List.nil => {
+            @intro(carry)
+            @rewrite(timesZeroRight(decimalTen))
+            @rewrite(plusZeroRight(decimalDigitValue(carry)))
+            @exact(decimalDigitBitsValue(carry))
+        }
+        case List.cons(bit, tail) with ih => {
+            @intro(carry)
+            @rewrite(wordListConsKnownValue(decimalCarryBit(carry), decimalBitStep(decimalNextCarry(carry, bit), tail)))
+            @rewrite(ih(decimalNextCarry(carry, bit)))
+            @exact(decimalCarryStepValue(carry, bit, wordListValue(tail)))
+        }
+    }
+}
+
+private fun decimalAccumulate(digits: List<DecimalDigit>, value: Nat): Nat = when (digits) {
+    case List.nil => value
+    case List.cons(head, tail) => decimalAccumulate(tail, plus(decimalDigitValue(head), times(decimalTen, value)))
+}
+
+private theorem decimalBitsAccValue(digits: List<DecimalDigit>):
+    (value: List<Bool>) -> wordListValue(decimalBitsAcc(digits, value)) ==
+        decimalAccumulate(digits, wordListValue(value)) by proof {
+    @induct(digits) {
+        case List.nil => { @intro(value) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(value)
+            @rewrite(ih(decimalBitStep(head, value)))
+            @rewrite(decimalBitStepValue(value)(head))
+            @exact(refl)
+        }
+    }
+}
+
+private theorem decimalAccumulateLast(digits: List<DecimalDigit>):
+    (digit: DecimalDigit) -> (value: Nat) ->
+    decimalAccumulate(listAppend(digits, List.cons<DecimalDigit>(digit, List.nil<DecimalDigit>)), value) ==
+        plus(decimalDigitValue(digit), times(decimalTen, decimalAccumulate(digits, value))) by proof {
+    @induct(digits) {
+        case List.nil => { @intro(digit) @intro(value) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(digit) @intro(value)
+            @exact(ih(digit, plus(decimalDigitValue(head), times(decimalTen, value))))
+        }
+    }
+}
+
+private theorem decimalAccumulateReversed(digits: List<DecimalDigit>):
+    decimalAccumulate(listReverse(digits), Zero) == decimalLittleValue(digits) by proof {
+    @induct(digits) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => {
+            @rewrite(decimalAccumulateLast(listReverse(tail))(head, Zero))
+            @rewrite(ih)
+            @exact(refl)
+        }
+    }
+}
+
+public theorem decimalBitsValue(digits: List<DecimalDigit>): wordListValue(decimalBits(digits)) == decimalValue(digits) by proof {
+    @rewrite(decimalBitsAccValue(digits)(List.nil<Bool>))
+    @exact(eqTrans(decimalAccumulate(digits, Zero), decimalAccumulate(listReverse(listReverse(digits)), Zero),
+        decimalLittleValue(listReverse(digits)),
+        congrArg({ values: List<DecimalDigit> -> decimalAccumulate(values, Zero) }, digits, listReverse(listReverse(digits)),
+            eqSym(listReverse(listReverse(digits)), digits, listReverseInvolution(digits))),
+        decimalAccumulateReversed(listReverse(digits))))
+}

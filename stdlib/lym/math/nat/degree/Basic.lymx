@@ -1,0 +1,67 @@
+package lym.math.nat.degree
+
+import lym.math.nat.divisibility.*
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.math.nat.division.*
+import lym.math.nat.power.*
+import lym.math.nat.product.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem degInitialDecomposition(base: Nat, target: Nat): target == times(natPow(base, Zero), target) by proof {
+    @exact(eqSym(plus(target, Zero), target, plusZeroRight(target)))
+}
+
+public theorem degQuotientPositive(base: Nat, remaining: Nat, quotient: Nat,
+    positive: Lt<Zero, remaining>, division: remaining == times(base, quotient)): Lt<Zero, quotient> by proof {
+    @exact(natTimesPositiveRight(base, quotient,
+        subst({ value: Nat -> Lt<Zero, value> }, remaining, times(base, quotient), division, positive)))
+}
+
+public theorem degQuotientSmaller(base: Nat, remaining: Nat, quotient: Nat,
+    baseAboveOne: Lt<Succ(Zero), base>, positive: Lt<Zero, quotient>, division: remaining == times(base, quotient)):
+    Lt<quotient, remaining> by proof {
+    @rewrite(division)
+    @exact(natTimesStrictlyAboveRight(base, quotient, baseAboveOne, positive))
+}
+
+public theorem degStepDecomposition(base: Nat, target: Nat, exponent: Nat, remaining: Nat, quotient: Nat,
+    decomposition: target == times(natPow(base, exponent), remaining), division: remaining == times(base, quotient)):
+    target == times(natPow(base, Succ(exponent)), quotient) by proof {
+    @rewrite(decomposition)
+    @rewrite(division)
+    @rewrite(timesComm(base, natPow(base, exponent)))
+    @rewrite(timesAssoc(natPow(base, exponent), base, quotient))
+    @exact(refl)
+}
+
+public theorem degRemainderNonzero(base: Nat, remaining: Nat, quotient: Nat, remainder: Nat,
+    decomposition: remaining == plus(times(base, quotient), remainder), smaller: Lt<remainder, base>,
+    nonzero: Not<remainder == Zero>): Not<Divides<base, remaining>> by proof {
+    @intro(divides)
+    @destruct(euclidRemainderZeroIffDivides(remaining, base, quotient, remainder, decomposition, smaller), And(toDivides, toZero))
+    @exact(nonzero(toZero(divides)))
+}
+
+public theorem degNextPowerDoesNotDivide(base: Nat, target: Nat, exponent: Nat, remaining: Nat,
+    basePositive: Lt<Zero, base>, decomposition: target == times(natPow(base, exponent), remaining),
+    remainingNotDivisible: Not<Divides<base, remaining>>): Not<Divides<natPow(base, Succ(exponent)), target>> by proof {
+    @intro(divides)
+    @destruct(divides, Divides(factor, factorEq))
+    @have(sameProducts, times(natPow(base, exponent), remaining) == times(natPow(base, exponent), times(base, factor))) {
+        @rewriteBack(decomposition)
+        @rewrite(factorEq)
+        @rewrite(timesComm(base, natPow(base, exponent)))
+        @rewrite(timesAssoc(natPow(base, exponent), base, factor))
+        @exact(refl)
+    }
+    @have(remainingEq, remaining == times(base, factor)) {
+        @exact(natTimesCancelPositiveLeft(natPow(base, exponent), natPowPositive(base, basePositive, exponent), remaining,
+            times(base, factor), sameProducts))
+    }
+    @exact(remainingNotDivisible(Divides<base, remaining>(factor, remainingEq)))
+}

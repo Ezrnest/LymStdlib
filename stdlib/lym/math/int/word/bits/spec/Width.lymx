@@ -1,0 +1,176 @@
+package lym.math.int.word.bits.spec
+
+import lym.collections.vector.*
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.bits.*
+import lym.math.int.word.bits.list.value.wordListValue
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordNatLeZeroIsZero(value: Nat): natLe(value, Zero) -> value == Zero by proof {
+    when (value) {
+        case Zero => { @intro(bound) @exact(refl) }
+        case Succ(rest) => { @intro(impossible) when (impossible) {} }
+    }
+}
+
+private theorem wordOneStep(value: Nat): natLe(value, Succ(value)) by proof {
+    @induct(value) {
+        case Zero => @exact(True.intro)
+        case Succ(rest) with ih => @exact(ih)
+    }
+}
+
+private theorem wordDoubleSuccessor(value: Nat): plus(Succ(value), Succ(value)) == Succ(Succ(plus(value, value))) by proof {
+    @rewrite(plusSuccRight(value, value))
+    @exact(refl)
+}
+
+private theorem wordDoubleBound(value: Nat): (weight: Nat) ->
+    natLe(Succ(plus(value, value)), plus(weight, weight)) -> natLe(Succ(value), weight) by proof {
+    @induct(value) {
+        case Zero => {
+            @intro(weight)
+            when (weight) {
+                case Zero => { @intro(impossible) when (impossible) {} }
+                case Succ(rest) => { @intro(bound) @exact(True.intro) }
+            }
+        }
+        case Succ(tail) with ih => {
+            @intro(weight)
+            when (weight) {
+                case Zero => { @intro(impossible) when (impossible) {} }
+                case Succ(rest) => {
+                    @intro(bound)
+                    @have(smaller, natLe(Succ(plus(tail, tail)), plus(rest, rest))) {
+                        @have(same, natLe(Succ(Succ(Succ(plus(tail, tail)))), Succ(Succ(plus(rest, rest))))) {
+                            @exact(subst({ right: Nat -> natLe(Succ(Succ(Succ(plus(tail, tail)))), right) },
+                                plus(Succ(rest), Succ(rest)), Succ(Succ(plus(rest, rest))), wordDoubleSuccessor(rest),
+                                subst({ left: Nat -> natLe(Succ(left), plus(Succ(rest), Succ(rest))) },
+                                    plus(Succ(tail), Succ(tail)), Succ(Succ(plus(tail, tail))), wordDoubleSuccessor(tail), bound)))
+                        }
+                        @exact(same)
+                    }
+                    @exact(ih(rest, smaller))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordListTailFits(bit: Bool, tailValue: Nat, weight: Nat):
+    natLe(Succ(plus(wordBitValue(bit), plus(tailValue, tailValue))), plus(weight, weight)) ->
+    natLe(Succ(tailValue), weight) by proof {
+    when (bit) {
+        case false => { @intro(bound) @exact(wordDoubleBound(tailValue, weight, bound)) }
+        case true => {
+            @intro(bound)
+            @exact(wordDoubleBound(tailValue, weight,
+                natLeTransitive(Succ(plus(tailValue, tailValue)), Succ(Succ(plus(tailValue, tailValue))),
+                    plus(weight, weight), wordOneStep(Succ(plus(tailValue, tailValue))), bound)))
+        }
+    }
+}
+
+private theorem wordPadBitsConsComplete<width: Nat>(head: Bool, tail: List<Bool>):
+    Exists<Vec<Bool, width>, { bits: Vec<Bool, width> -> wordPadBits(width, tail) == Option.some<Vec<Bool, width>>(bits) }> ->
+    Exists<Vec<Bool, Succ(width)>, { bits: Vec<Bool, Succ(width)> ->
+        wordPadBits(Succ(width), List.cons<Bool>(head, tail)) == Option.some<Vec<Bool, Succ(width)>>(bits) }> by proof {
+    @intro(found)
+    when (found) {
+        case Exists(bits, path) => {
+            @have(stepped, wordPadBit(head, wordPadBits(width, tail)) ==
+                Option.some<Vec<Bool, Succ(width)>>(Vec.cons<Bool, width>(head, bits))) {
+                @rewrite(path)
+                @exact(refl)
+            }
+            @exact(Exists(Vec.cons<Bool, width>(head, bits), stepped))
+        }
+    }
+}
+
+public theorem wordPadBitsComplete(width: Nat): (bits: List<Bool>) ->
+    natLe(Succ(wordListValue(bits)), wordWeight(width)) ->
+    Exists<Vec<Bool, width>, { result: Vec<Bool, width> -> wordPadBits(width, bits) == Option.some<Vec<Bool, width>>(result) }> by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits) @intro(bound)
+            @have(zero, wordListValue(bits) == Zero) { @exact(wordNatLeZeroIsZero(wordListValue(bits), bound)) }
+            @have(found, wordPadBits(Zero, bits) == Option.some<Vec<Bool, Zero>>(Vec.nil<Bool>)) {
+                @have(expand, wordPadBits(Zero, bits) ==
+                    (if (wordListAllZero(bits)) Option.some<Vec<Bool, Zero>>(Vec.nil<Bool>) else Option.none<Vec<Bool, Zero>>)) {
+                    @exact(refl)
+                }
+                @rewrite(expand)
+                @rewrite(wordAllZeroListComplete(bits, zero))
+                @exact(refl)
+            }
+            @exact(Exists(Vec.nil<Bool>, found))
+        }
+        case Succ(rest) with ih => {
+            @intro(bits)
+            when (bits) {
+                case List.nil => {
+                    @intro(bound)
+                    @exact(Exists(vecReplicate(Succ(rest), false), eqRefl(Option.some<Vec<Bool, Succ(rest)>>(vecReplicate(Succ(rest), false)))))
+                }
+                case List.cons(head, tail) => {
+                    @intro(bound)
+                    @exact(wordPadBitsConsComplete(head, tail, ih(tail, wordListTailFits(head, wordListValue(tail), wordWeight(rest), bound))))
+                }
+            }
+        }
+    }
+}
+
+public theorem wordPadBitsExactWitness(width: Nat, digits: List<Bool>, value: Nat, exactValue: wordListValue(digits) == value):
+    natLe(Succ(value), wordWeight(width)) ->
+    Exists<Vec<Bool, width>, { bits: Vec<Bool, width> ->
+        And<wordPadBits(width, digits) == Option.some<Vec<Bool, width>>(bits), wordUnsigned(width, bits) == value> }> by proof {
+    @intro(fits)
+    @have(digitsFit, natLe(Succ(wordListValue(digits)), wordWeight(width))) {
+        @exact(subst({ n: Nat -> natLe(Succ(n), wordWeight(width)) }, value, wordListValue(digits),
+            eqSym(wordListValue(digits), value, exactValue), fits))
+    }
+    @have(witness, Exists<Vec<Bool, width>, { bits: Vec<Bool, width> ->
+        wordPadBits(width, digits) == Option.some<Vec<Bool, width>>(bits) }>) { @exact(wordPadBitsComplete(width, digits, digitsFit)) }
+    when (witness) {
+        case Exists(bits, path) => {
+            @have(actual, wordUnsigned(width, bits) == wordListValue(digits)) { @exact(wordPadBitsValue(width, digits, bits, path)) }
+            @exact(Exists(bits, And(path, eqTrans(wordUnsigned(width, bits), wordListValue(digits), value, actual, exactValue))))
+        }
+    }
+}
+
+public fun <width: Nat> wordUnsignedOptionExact(value: Option<Vec<Bool, width>>, expected: Nat): Prop #transparent =
+    when (value) {
+        case Option.some(bits) => wordUnsigned(width, bits) == expected
+        case Option.none => False
+    }
+
+private theorem wordUnsignedOptionFromWitness<width: Nat>(value: Option<Vec<Bool, width>>, expected: Nat):
+    Exists<Vec<Bool, width>, { bits: Vec<Bool, width> ->
+        And<value == Option.some<Vec<Bool, width>>(bits), wordUnsigned(width, bits) == expected> }> ->
+    wordUnsignedOptionExact(value, expected) by proof {
+    @intro(witness)
+    when (witness) {
+        case Exists(bits, And(path, valueExact)) => {
+            @rewrite(path)
+            @exact(valueExact)
+        }
+    }
+}
+
+public theorem wordPadBitsExact(width: Nat, digits: List<Bool>, value: Nat, exactValue: wordListValue(digits) == value):
+    natLe(Succ(value), wordWeight(width)) ->
+    wordUnsignedOptionExact(wordPadBits(width, digits), value) by proof {
+    @intro(fits)
+    @exact(wordUnsignedOptionFromWitness(wordPadBits(width, digits), value,
+        wordPadBitsExactWitness(width, digits, value, exactValue, fits)))
+}

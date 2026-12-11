@@ -1,0 +1,34 @@
+package lym.math.int.residue
+
+import lym.core.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.nat.*
+import lym.math.nat.compare.natPredecessor
+import lym.math.nat.division.natDivRemSuccOfLe
+import lym.math.nat.order.*
+
+public theorem intResidueDivRem(value: Int, divisor: Int):
+    (nonzero: Not<divisor == intZero>) ->
+        intEuclideanResidue(value, natPredecessor(intMagnitude(divisor))) ==
+            Pair.second(intDivRem(value, divisor)) by proof {
+    when (divisor) {
+        case Int.NonNeg(magnitude) => when (magnitude) {
+            case Zero => { @intro(nonzero) when (nonzero(eqRefl(intZero))) {} }
+            case Succ(previous) => { @intro(nonzero) @exact(refl) }
+        }
+        case Int.NegSucc(previous) => { @intro(nonzero) @exact(refl) }
+    }
+}
+
+public theorem intResidueOfNonnegative(value: Nat, predecessor: Nat, bounded: natLe(value, predecessor)):
+    intEuclideanResidue(Int.NonNeg(value), predecessor) == value by proof {
+    @rewrite(natDivRemSuccOfLe(value, predecessor, bounded))
+    @exact(refl)
+}
+
+public theorem intResidueOfNegativeComplement(value: Nat, predecessor: Nat, bounded: natLe(value, predecessor)):
+    intEuclideanResidue(Int.NegSucc(minus(predecessor, value)), predecessor) == value by proof {
+    @rewrite(natDivRemSuccOfLe(minus(predecessor, value), predecessor, natMinusLe(predecessor, value)))
+    @exact(natMinusComplement(predecessor, value, bounded))
+}

@@ -1,0 +1,71 @@
+package lym.text.whitespace.laws
+
+import lym.text.whitespace.*
+
+import lym.text.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.collections.*
+
+public fun charTableMember(value: Char, table: List<Char>): Prop = when (table) {
+    case List.nil => False
+    case List.cons(head, tail) => Or<value == head, charTableMember(value, tail)>
+}
+
+public theorem charTableAnyEqualSound(value: Char, table: List<Char>):
+    charTableAnyEqual(value, table) == true -> charTableMember(value, table) by proof {
+    @induct(table) {
+        case List.nil => { @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(accepted)
+            @destruct(boolOrTrueIff(charEqual(value, head), charTableAnyEqual(value, tail)), And(split, merge))
+            when (split(accepted)) {
+                case Or.inl(same) => @exact(Or.inl<value == head, charTableMember(value, tail)>(charEqualSound(value, head, same)))
+                case Or.inr(later) => @exact(Or.inr<value == head, charTableMember(value, tail)>(ih(later)))
+            }
+        }
+    }
+}
+
+public theorem charTableAnyEqualComplete(value: Char, table: List<Char>):
+    charTableMember(value, table) -> charTableAnyEqual(value, table) == true by proof {
+    @induct(table) {
+        case List.nil => { @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(member)
+            @destruct(boolOrTrueIff(charEqual(value, head), charTableAnyEqual(value, tail)), And(split, merge))
+            when (member) {
+                case Or.inl(same) => { @rewrite(same) @rewrite(charEqualSelf(head)) @exact(refl) }
+                case Or.inr(later) => @exact(merge(Or.inr<charEqual(value, head) == true, charTableAnyEqual(value, tail) == true>(ih(later))))
+            }
+        }
+    }
+}
+
+public theorem charTableAnyEqualIff(value: Char, table: List<Char>):
+    Iff<charTableAnyEqual(value, table) == true, charTableMember(value, table)> by proof {
+    @exact(And(charTableAnyEqualSound(value, table), charTableAnyEqualComplete(value, table)))
+}
+
+// Membership is an equality disjunction over the fixed, exact source table.
+public fun charWhitespaceMember(value: Char): Prop = charTableMember(value, charWhitespaceTable)
+
+public theorem charIsWhitespaceIff(value: Char):
+    Iff<charIsWhitespace(value) == true, charWhitespaceMember(value)> by proof {
+    @exact(charTableAnyEqualIff(value, charWhitespaceTable))
+}
+
+public theorem charIsWhitespaceSound(value: Char, accepted: charIsWhitespace(value) == true):
+    charWhitespaceMember(value) by proof {
+    @destruct(charIsWhitespaceIff(value), And(sound, complete))
+    @exact(sound(accepted))
+}
+
+public theorem charIsWhitespaceComplete(value: Char, member: charWhitespaceMember(value)):
+    charIsWhitespace(value) == true by proof {
+    @destruct(charIsWhitespaceIff(value), And(sound, complete))
+    @exact(complete(member))
+}

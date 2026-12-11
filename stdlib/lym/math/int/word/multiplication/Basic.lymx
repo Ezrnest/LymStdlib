@@ -1,0 +1,195 @@
+package lym.math.int.word.multiplication
+
+import lym.collections.vector.*
+
+import lym.math.int.word.circuit.*
+import lym.math.int.word.bits.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.word.*
+import lym.logic.bool.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private fun <width: Nat> wordComplementBits(bits: Vec<Bool, width>): Vec<Bool, width> #transparent = when (bits) {
+    case Vec.nil => Vec.nil<Bool>
+    case Vec.cons(k, bit, tail) => when (bit) {
+        case false => Vec.cons<Bool, k>(true, wordComplementBits(tail))
+        case true => Vec.cons<Bool, k>(false, wordComplementBits(tail))
+    }
+}
+
+// Keep the trailing zeros and the first one, then invert every higher bit.
+public fun <width: Nat> wordNegateBits(bits: Vec<Bool, width>): Vec<Bool, width> #transparent = when (bits) {
+    case Vec.nil => Vec.nil<Bool>
+    case Vec.cons(k, bit, tail) => when (bit) {
+        case false => Vec.cons<Bool, k>(false, wordNegateBits(tail))
+        case true => Vec.cons<Bool, k>(true, wordComplementBits(tail))
+    }
+}
+
+public fun <width: Nat> wordCarryLow(value: WordCarry<width>): Vec<Bool, width> #transparent = when (value) {
+    case WordCarry(bits, carry) => bits
+}
+
+private theorem wordCarryLowPush<width: Nat>(tail: WordCarry<width>, bit: Bool):
+    wordCarryLow(wordCarryPush(tail, bit)) == Vec.cons<Bool, width>(bit, wordCarryLow(tail)) by proof {
+    when (tail) { case WordCarry(bits, carry) => @exact(refl) }
+}
+
+private theorem wordComplementBitsSpec<width: Nat>(bits: Vec<Bool, width>):
+    wordComplementBits(bits) == wordCarryLow(wordRippleCarry(width, vecReplicate(width, false), bits, true, false)) by proof {
+    @induct(bits) {
+        case Vec.nil => @exact(refl)
+        case Vec.cons(k, bit, tail) with ih => {
+            when (bit) {
+                case false => {
+                    @rewrite(wordCarryLowPush(wordRippleCarry(k, vecReplicate(k, false), tail, true, false), true))
+                    @rewrite(ih)
+                    @exact(refl)
+                }
+                case true => {
+                    @rewrite(wordCarryLowPush(wordRippleCarry(k, vecReplicate(k, false), tail, true, false), false))
+                    @rewrite(ih)
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+public theorem wordNegateBitsSpec<width: Nat>(bits: Vec<Bool, width>):
+    wordNegateBits(bits) == wordCarryLow(wordRippleCarry(width, vecReplicate(width, false), bits, true, true)) by proof {
+    @induct(bits) {
+        case Vec.nil => @exact(refl)
+        case Vec.cons(k, bit, tail) with ih => {
+            when (bit) {
+                case false => {
+                    @rewrite(wordCarryLowPush(wordRippleCarry(k, vecReplicate(k, false), tail, true, true), false))
+                    @rewrite(ih)
+                    @exact(refl)
+                }
+                case true => {
+                    @rewrite(wordCarryLowPush(wordRippleCarry(k, vecReplicate(k, false), tail, true, false), true))
+                    @rewrite(wordComplementBitsSpec(tail))
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+public fun <width: Nat> wordMagnitude(bits: Vec<Bool, width>, sign: Bool): Vec<Bool, Succ(width)> #transparent = {
+    val encoded = wordAppendBit(width, bits, sign)
+    if (sign) wordNegateBits(encoded) else encoded
+}
+
+public fun wordZeroExtendBits(width: Nat, extra: Nat, bits: Vec<Bool, width>): Vec<Bool, plus(width, extra)> #transparent =
+    when (width) {
+        case Zero => vecReplicate(extra, false)
+        case Succ(tail) => Vec.cons<Bool, plus(tail, extra)>(vecHead(bits),
+            wordZeroExtendBits(tail, extra, vecTail(bits)))
+    }
+
+// Both bits beyond the row width have the same weight. Keep them
+// separately so the exact row value also covers the case when both are set.
+public inductive class WordMulRow<width: Nat>(bits: Vec<Bool, width>, shiftedOut: Bool, carryOut: Bool): Type
+
+// Select the produced bit before building the next vector. Subsequent
+// multiplication rows then read a constructor field instead of reducing the
+// preceding row's bit expression again.
+private fun <width: Nat> wordPushMulRow(tail: WordMulRow<width>, bit: Bool): WordMulRow<Succ(width)> #transparent = when (tail) {
+    case WordMulRow(bits, shifted, carry) => WordMulRow<Succ(width)>(Vec.cons<Bool, width>(bit, bits), shifted, carry)
+}
+
+public fun <width: Nat> wordPushKnownBit(bit: Bool, tail: WordMulRow<width>): WordMulRow<Succ(width)> #transparent = when (bit) {
+    case false => wordPushMulRow(tail, false)
+    case true => wordPushMulRow(tail, true)
+}
+
+public fun wordShiftAdd(width: Nat, upper: Vec<Bool, width>, multiplicand: Vec<Bool, width>,
+    add: Bool, shifted: Bool, carry: Bool): WordMulRow<width> #transparent = when (width) {
+    case Zero => WordMulRow<Zero>(Vec.nil<Bool>, shifted, carry)
+    case Succ(tail) => when (upper) {
+        case Vec.cons(k, upperBit, upperTail) => when (multiplicand) {
+            case Vec.cons(j, addBit, addTail) => {
+                val digit = boolAnd(add, addBit)
+                val output = wordSumBit(shifted, digit, carry)
+                val next = wordCarryBit(shifted, digit, carry)
+                wordPushKnownBit(output, wordShiftAdd(tail, upperTail, addTail, add, upperBit, next))
+            }
+        }
+    }
+}
+
+public fun <width: Nat> wordMulRowLow(value: WordMulRow<width>): Option<Vec<Bool, width>> #transparent = when (value) {
+    case WordMulRow(bits, shifted, carry) =>
+        if (boolOr(shifted, carry)) Option.none<Vec<Bool, width>> else Option.some<Vec<Bool, width>>(bits)
+}
+
+public fun <width: Nat> wordMulMagnitudeStep(previous: Option<Vec<Bool, width>>, multiplicand: Vec<Bool, width>,
+    bit: Bool): Option<Vec<Bool, width>> #transparent = when (previous) {
+    case Option.none => Option.none<Vec<Bool, width>>
+    case Option.some(upper) => wordMulRowLow(wordShiftAdd(width, upper, multiplicand, bit, false, false))
+}
+
+// The recursive result represents the more significant part of the
+// multiplier. This column doubles that product and conditionally adds the
+// multiplicand.
+public fun <output: Nat> wordMulMagnitude(width: Nat, multiplier: Vec<Bool, width>, multiplicand: Vec<Bool, output>):
+    Option<Vec<Bool, output>> #transparent = when (width) {
+    case Zero => Option.some<Vec<Bool, output>>(vecReplicate(output, false))
+    case Succ(tail) => when (multiplier) {
+        case Vec.cons(k, bit, rest) =>
+            wordMulMagnitudeStep(wordMulMagnitude<output>(tail, rest, multiplicand), multiplicand, bit)
+    }
+}
+
+public fun <width: Nat> wordApplyProductSign(bits: Vec<Bool, Succ(width)>, negative: Bool): SignedWord<width> #transparent = {
+    val encoded = if (negative) wordNegateBits(bits) else bits
+    SignedWord<width>(wordDropHighest(width, encoded), vecLast(encoded))
+}
+
+public fun <width: Nat> wordEncodeProduct(magnitude: Option<Vec<Bool, Succ(width)>>, negative: Bool):
+    Result<SignedWord<width>, WordRangeFailure> #transparent = {
+    val overflow = if (negative) WordRangeFailure.below else WordRangeFailure.above
+    when (magnitude) {
+        case Option.none => Result.err<SignedWord<width>, WordRangeFailure>(overflow)
+        case Option.some(bits) => {
+            if (vecLast(bits)) { Result.err<SignedWord<width>, WordRangeFailure>(overflow) }
+            else { Result.ok<SignedWord<width>, WordRangeFailure>(wordApplyProductSign(bits, negative)) }
+        }
+    }
+}
+
+// With w = width + 1 input bits, the product has 2w bits including its sign.
+public fun <width: Nat> wordMulWideCore(left: SignedWord<width>, right: SignedWord<width>):
+    Result<SignedWord<plus(width, Succ(width))>, WordRangeFailure> #transparent = when (left) {
+    case SignedWord(a, negativeA) => when (right) {
+        case SignedWord(b, negativeB) => {
+            val extended = wordZeroExtendBits(Succ(width), Succ(width), wordMagnitude(a, negativeA))
+            val product = wordMulMagnitude(Succ(width), wordMagnitude(b, negativeB), extended)
+            wordEncodeProduct(product, boolXor(negativeA, negativeB))
+        }
+    }
+}
+
+public fun <output: Nat> wordMulZeroBranch(isZero: Bool, general: Unit -> Result<SignedWord<output>, WordRangeFailure>):
+    Result<SignedWord<output>, WordRangeFailure> #transparent =
+    if (isZero) Result.ok<SignedWord<output>, WordRangeFailure>(wordZero(output)) else general(unit)
+
+public fun <width: Nat> wordMulWideListCore(left: SignedWord<width>, right: SignedWord<width>):
+    Result<SignedWord<plus(width, Succ(width))>, WordRangeFailure> #transparent = when (left) {
+    case SignedWord(a, signA) => when (right) {
+        case SignedWord(b, signB) => {
+            val magnitude = wordListMultiply(wordTrimBits(wordMagnitude(b, signB)), wordTrimBits(wordMagnitude(a, signA)))
+            wordEncodeProduct(wordPadBits(Succ(plus(width, Succ(width))), magnitude), boolXor(signA, signB))
+        }
+    }
+}
+
+public fun <width: Nat> wordMulWide(left: SignedWord<width>, right: SignedWord<width>):
+    Result<SignedWord<plus(width, Succ(width))>, WordRangeFailure> #transparent =
+    wordMulZeroBranch(boolOr(wordIsZero(left), wordIsZero(right)), { ignored: Unit -> wordMulWideListCore(left, right) })

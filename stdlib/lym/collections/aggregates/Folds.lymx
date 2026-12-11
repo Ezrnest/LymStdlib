@@ -1,0 +1,68 @@
+package lym.collections.aggregates
+
+import lym.core.*
+import lym.collections.*
+import lym.collections.List.fold
+import lym.math.nat.*
+import lym.math.algebra.fold.*
+import lym.math.algebra.instances.NatAddition
+import lym.core.Nat.Zero
+
+universe u, v
+
+public fun <A: Type u, B: Type v> listZip(xs: List<A>, ys: List<B>): List.{max(u, v)}<Pair.{u + 1, v + 1}<A, B>> = when (xs) {
+    case List.nil => List.nil.{max(u, v)}<Pair.{u + 1, v + 1}<A, B>>
+    case List.cons(head, tail) => when (ys) {
+        case List.nil => List.nil.{max(u, v)}<Pair.{u + 1, v + 1}<A, B>>
+        case List.cons(other, rest) => List.cons.{max(u, v)}<Pair.{u + 1, v + 1}<A, B>>(Pair.{u + 1, v + 1}<A, B>(head, other), listZip(tail, rest))
+    }
+}
+
+public theorem listZipSize<A: Type u, B: Type v>(xs: List<A>):
+    (ys: List<B>) -> listSize(listZip(xs, ys)) == natMinimum(listSize(xs), listSize(ys)) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(ys) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(ys) when (ys) {
+                case List.nil => @exact(refl)
+                case List.cons(other, rest) => { @rewrite(ih(rest)) @exact(refl) }
+            }
+        }
+    }
+}
+
+public theorem listZipAt<A: Type u, B: Type v>(xs: List<A>):
+    (ys: List<B>) -> (index: Nat) -> (left: A) -> (right: B) -> listAtValue(xs, index, left) -> listAtValue(ys, index, right) ->
+    listAtValue(listZip(xs, ys), index, Pair.{u + 1, v + 1}<A, B>(left, right)) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(ys) @intro(index) @intro(left) @intro(right) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(ys) when (ys) {
+                case List.nil => { @intro(index) @intro(left) @intro(right) @intro(atLeft) @intro(impossible) when (impossible) {} }
+                case List.cons(other, rest) => {
+                    @intro(index) when (index) {
+                        case Zero => { @intro(left) @intro(right) @intro(atLeft) @intro(atRight) @rewrite(atLeft) @rewrite(atRight) @exact(refl) }
+                        case Succ(previous) => { @intro(left) @intro(right) @intro(atLeft) @intro(atRight) @exact(ih(rest, previous, left, right, atLeft, atRight)) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public fun listSum(xs: List<Nat>): Nat #transparent = monoidFold(NatAddition, xs)
+
+public theorem listSumNil(): listSum(List.nil<Nat>) == Zero by proof { @exact(refl) }
+
+public theorem listSumFold(xs: List<Nat>, initial: Nat):
+    List.fold(xs, initial, plus) == plus(initial, listSum(xs)) by proof {
+    @exact(monoidFoldFrom(NatAddition, xs)(initial))
+}
+
+public theorem listSumCons(head: Nat, tail: List<Nat>):
+    listSum(List.cons<Nat>(head, tail)) == plus(head, listSum(tail)) by proof { @exact(listSumFold(tail, head)) }
+
+public theorem listSumAppend(xs: List<Nat>, ys: List<Nat>):
+    listSum(listAppend(xs, ys)) == plus(listSum(xs), listSum(ys)) by proof {
+    @exact(monoidFoldAppend(NatAddition, xs, ys))
+}

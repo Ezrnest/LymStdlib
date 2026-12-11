@@ -1,0 +1,16 @@
+package lym.math.int.word.spec.conversion
+
+import lym.collections.*
+import lym.core.*
+import lym.math.int.word.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.range.*
+import lym.math.nat.*
+
+public theorem wordIntegerNarrowInRange(width: Nat, extra: Nat, source: SignedWord<plus(width, extra)>,
+    kept: SignedWord<width>, narrowed: wordNarrowTo(width, extra, source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordIntegerInRange(width, wordInteger(source)) by proof {
+    @rewriteBack(wordIntegerNarrowTo(width, extra, source, kept, narrowed))
+    @exact(wordIntegerInOwnRange(kept))
+}

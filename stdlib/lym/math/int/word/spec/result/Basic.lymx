@@ -1,0 +1,13 @@
+package lym.math.int.word.spec.result
+
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+
+public fun <output: Nat> wordResultExact(result: Result<SignedWord<output>, WordRangeFailure>, expected: Int): Prop #transparent =
+    when (result) {
+        case Result.ok(value) => wordInteger(value) == expected
+        case Result.err(error) => False
+    }

@@ -1,0 +1,319 @@
+package lym.math.int.word.conversion
+
+import lym.collections.vector.*
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.word.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private fun <width: Nat> wordPrependBit(value: SignedWord<width>, bit: Bool): SignedWord<Succ(width)> #transparent =
+    when (value) {
+        case SignedWord(bits, sign) => SignedWord<Succ(width)>(Vec.cons<Bool, width>(bit, bits), sign)
+    }
+
+private fun wordAllSign(width: Nat, bits: Vec<Bool, width>, sign: Bool): Bool #transparent = when (width) {
+    case Zero => true
+    case Succ(tail) => if (boolXor(vecHead(bits), sign)) false else wordAllSign(tail, vecTail(bits), sign)
+}
+
+private theorem wordSameBit(sign: Bool): boolXor(sign, sign) == false by proof {
+    when (sign) {
+        case false => @exact(refl)
+        case true => @exact(refl)
+    }
+}
+
+private theorem wordAllSignReplicate(width: Nat, sign: Bool): wordAllSign(width, vecReplicate(width, sign), sign) == true by proof {
+    @induct(width) {
+        case Zero => @exact(refl)
+        case Succ(tail) with ih => {
+            @rewrite(vecHeadReplicate(tail, sign))
+            @rewrite(vecTailReplicate(tail, sign))
+            @rewrite(wordSameBit(sign))
+            @exact(ih)
+        }
+    }
+}
+
+private theorem wordAllSignStep(bit: Bool, sign: Bool, restFits: Bool):
+    (if (boolXor(bit, sign)) false else restFits) == true -> And<bit == sign, restFits == true> by proof {
+    when (bit) {
+        case true => when (sign) {
+            case true => { @intro(same) @exact(And(eqRefl(true), same)) }
+            case false => { @intro(impossible) when (impossible) {} }
+        }
+        case false => when (sign) {
+            case true => { @intro(impossible) when (impossible) {} }
+            case false => { @intro(same) @exact(And(eqRefl(false), same)) }
+        }
+    }
+}
+
+private theorem wordAllSignExact(width: Nat, sign: Bool):
+    (bits: Vec<Bool, width>) -> wordAllSign(width, bits, sign) == true -> bits == vecReplicate(width, sign) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits)
+            when (bits) { case Vec.nil => { @intro(fits) @exact(refl) } }
+        }
+        case Succ(tail) with ih => {
+            @intro(bits)
+            when (bits) {
+                case Vec.cons(k, head, rest) => {
+                    @intro(fits)
+                    @destruct(wordAllSignStep(head, sign, wordAllSign(tail, rest, sign), fits), And(sameHead, fitsTail))
+                    @have(sameTail, rest == vecReplicate(tail, sign)) { @exact(ih(rest, fitsTail)) }
+                    @rewrite(sameHead)
+                    @rewrite(sameTail)
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+public fun wordExtendTo(width: Nat, extra: Nat, value: SignedWord<width>): SignedWord<plus(width, extra)> #transparent =
+    when (width) {
+        case Zero => when (value) {
+            case SignedWord(bits, sign) => SignedWord<extra>(vecReplicate(extra, sign), sign)
+        }
+        case Succ(tail) => when (value) {
+            case SignedWord(bits, sign) =>
+                wordPrependBit(wordExtendTo(tail, extra, SignedWord<tail>(vecTail(bits), sign)), vecHead(bits))
+        }
+    }
+
+private fun wordNarrowSign(fits: Bool, sign: Bool): Result<SignedWord<Zero>, WordRangeFailure> #transparent = when (fits) {
+    case true => Result.ok<SignedWord<Zero>, WordRangeFailure>(SignedWord<Zero>(Vec.nil<Bool>, sign))
+    case false => when (sign) {
+        case true => Result.err<SignedWord<Zero>, WordRangeFailure>(WordRangeFailure.below)
+        case false => Result.err<SignedWord<Zero>, WordRangeFailure>(WordRangeFailure.above)
+    }
+}
+
+private fun <width: Nat> wordNarrowPush(result: Result<SignedWord<width>, WordRangeFailure>, bit: Bool):
+    Result<SignedWord<Succ(width)>, WordRangeFailure> #transparent = when (result) {
+    case Result.ok(item) => Result.ok<SignedWord<Succ(width)>, WordRangeFailure>(wordPrependBit(item, bit))
+    case Result.err(error) => Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error)
+}
+
+// Keep the requested prefix and visit the extra columns once. Each excluded
+// bit must agree with the original sign for the value to be representable.
+public fun wordNarrowTo(width: Nat, extra: Nat, value: SignedWord<plus(width, extra)>):
+    Result<SignedWord<width>, WordRangeFailure> #transparent = when (width) {
+    case Zero => when (value) {
+        case SignedWord(bits, sign) => wordNarrowSign(wordAllSign(extra, bits, sign), sign)
+    }
+    case Succ(tail) => when (value) {
+        case SignedWord(bits, sign) => {
+            val rest = vecTail<Bool, plus(tail, extra)>(bits)
+            val kept = wordNarrowTo(tail, extra, SignedWord<plus(tail, extra)>(rest, sign))
+            wordNarrowPush(kept, vecHead<Bool, plus(tail, extra)>(bits))
+        }
+    }
+}
+
+public fun <width: Nat, extra: Nat> wordNarrowResult(source: Result<SignedWord<plus(width, extra)>, WordRangeFailure>):
+    Result<SignedWord<width>, WordRangeFailure> #transparent = when (source) {
+    case Result.ok(value) => wordNarrowTo(width, extra, value)
+    case Result.err(error) => Result.err<SignedWord<width>, WordRangeFailure>(error)
+}
+
+private theorem wordNarrowPrepend(width: Nat, extra: Nat, value: SignedWord<plus(width, extra)>, bit: Bool):
+    wordNarrowTo(Succ(width), extra, wordPrependBit<plus(width, extra)>(value, bit)) ==
+    wordNarrowPush(wordNarrowTo(width, extra, value), bit) by proof {
+    when (value) { case SignedWord(bits, sign) => @exact(refl) }
+}
+
+public theorem wordNarrowZeroCons<extra: Nat>(bit: Bool, rest: Vec<Bool, extra>, sign: Bool):
+    wordNarrowTo(Zero, Succ(extra), SignedWord<Succ(extra)>(Vec.cons<Bool, extra>(bit, rest), sign)) ==
+    (if (boolXor(bit, sign)) {
+        Result.err<SignedWord<Zero>, WordRangeFailure>(if (sign) WordRangeFailure.below else WordRangeFailure.above)
+    } else {
+        wordNarrowTo(Zero, extra, SignedWord<extra>(rest, sign))
+    }) by proof {
+    when (bit) {
+        case false => when (sign) { case false => @exact(refl) case true => @exact(refl) }
+        case true => when (sign) { case false => @exact(refl) case true => @exact(refl) }
+    }
+}
+
+private theorem wordNarrowPushError<width: Nat>(outcome: Result<SignedWord<width>, WordRangeFailure>, bit: Bool,
+    error: WordRangeFailure): wordNarrowPush(outcome, bit) == Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error) ->
+    outcome == Result.err<SignedWord<width>, WordRangeFailure>(error) by proof {
+    when (outcome) {
+        case Result.ok(value) => { @intro(impossible) when (impossible) {} }
+        case Result.err(found) => {
+            @intro(observed)
+            @have(same, found == error) {
+                @exact(congrArg<Result<SignedWord<Succ(width)>, WordRangeFailure>, WordRangeFailure>(
+                    { result: Result<SignedWord<Succ(width)>, WordRangeFailure> -> when (result) {
+                        case Result.ok(value) => found
+                        case Result.err(reported) => reported
+                    } }, Result.err<SignedWord<Succ(width)>, WordRangeFailure>(found),
+                    Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error), observed))
+            }
+            @rewrite(same)
+            @exact(refl)
+        }
+    }
+}
+
+public theorem wordNarrowConsError(width: Nat, extra: Nat, bit: Bool, rest: Vec<Bool, plus(width, extra)>,
+    sign: Bool, error: WordRangeFailure):
+    wordNarrowTo(Succ(width), extra, SignedWord<plus(Succ(width), extra)>(Vec.cons<Bool, plus(width, extra)>(bit, rest), sign)) ==
+        Result.err<SignedWord<Succ(width)>, WordRangeFailure>(error) ->
+    wordNarrowTo(width, extra, SignedWord<plus(width, extra)>(rest, sign)) ==
+        Result.err<SignedWord<width>, WordRangeFailure>(error) by proof {
+    @intro(rejected)
+    @exact(wordNarrowPushError(wordNarrowTo(width, extra, SignedWord<plus(width, extra)>(rest, sign)), bit, error, rejected))
+}
+
+public theorem wordNarrowAfterExtend(width: Nat, extra: Nat):
+    (value: SignedWord<width>) ->
+        wordNarrowTo(width, extra, wordExtendTo(width, extra, value)) == Result.ok<SignedWord<width>, WordRangeFailure>(value) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(value)
+            when (value) {
+                case SignedWord(bits, sign) => {
+                    when (bits) {
+                        case Vec.nil => { @rewrite(wordAllSignReplicate(extra, sign)) @exact(refl) }
+                    }
+                }
+            }
+        }
+        case Succ(tail) with ih => {
+            @intro(value)
+            when (value) {
+                case SignedWord(bits, sign) => {
+                    when (bits) {
+                        case Vec.cons(k, head, rest) => {
+                            @rewrite(wordNarrowPrepend(tail, extra, wordExtendTo(tail, extra, SignedWord<tail>(rest, sign)), head))
+                            @rewrite(ih(SignedWord<tail>(rest, sign)))
+                            @exact(refl)
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private theorem wordPrependExtend(width: Nat, extra: Nat, value: SignedWord<width>, bit: Bool):
+    wordExtendTo(Succ(width), extra, wordPrependBit(value, bit)) ==
+        wordPrependBit<plus(width, extra)>(wordExtendTo(width, extra, value), bit) by proof {
+    when (value) { case SignedWord(bits, sign) => @exact(refl) }
+}
+
+private theorem wordNarrowOkValue<width: Nat>(found: SignedWord<width>, kept: SignedWord<width>,
+    same: Result.ok<SignedWord<width>, WordRangeFailure>(found) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    found == kept by proof {
+    @exact(congrArg({ outcome: Result<SignedWord<width>, WordRangeFailure> -> Result.getOrElse(outcome, { _: WordRangeFailure -> found }) },
+        Result.ok<SignedWord<width>, WordRangeFailure>(found), Result.ok<SignedWord<width>, WordRangeFailure>(kept), same))
+}
+
+private theorem wordNarrowPushSound<width: Nat>(extra: Nat, narrowed: Result<SignedWord<width>, WordRangeFailure>,
+    source: SignedWord<plus(width, extra)>, kept: SignedWord<Succ(width)>, bit: Bool):
+    (preserves: (small: SignedWord<width>) -> narrowed == Result.ok<SignedWord<width>, WordRangeFailure>(small) ->
+        wordExtendTo(width, extra, small) == source) ->
+    wordNarrowPush(narrowed, bit) == Result.ok<SignedWord<Succ(width)>, WordRangeFailure>(kept) ->
+        wordExtendTo(Succ(width), extra, kept) == wordPrependBit<plus(width, extra)>(source, bit) by proof {
+    when (narrowed) {
+        case Result.err(error) => { @intro(preserves) @intro(impossible) when (impossible) {} }
+        case Result.ok(small) => {
+            @intro(preserves) @intro(same)
+            @have(found, wordPrependBit(small, bit) == kept) {
+                @exact(wordNarrowOkValue(wordPrependBit(small, bit), kept, same))
+            }
+            @rewriteBack(found)
+            @rewrite(wordPrependExtend(width, extra, small, bit))
+            @have(sourceExact, wordExtendTo(width, extra, small) == source) {
+                @exact(preserves(small, eqRefl(Result.ok<SignedWord<width>, WordRangeFailure>(small))))
+            }
+            @rewrite(sourceExact)
+            @exact(refl)
+        }
+    }
+}
+
+private theorem wordNarrowSignSound(extra: Nat, bits: Vec<Bool, extra>, sign: Bool, kept: SignedWord<Zero>):
+    wordNarrowSign(wordAllSign(extra, bits, sign), sign) == Result.ok<SignedWord<Zero>, WordRangeFailure>(kept) ->
+        wordExtendTo(Zero, extra, kept) == SignedWord<extra>(bits, sign) by proof {
+    @have(finish, (fits: Bool) -> wordAllSign(extra, bits, sign) == fits ->
+        wordNarrowSign(fits, sign) == Result.ok<SignedWord<Zero>, WordRangeFailure>(kept) ->
+        wordExtendTo(Zero, extra, kept) == SignedWord<extra>(bits, sign)) {
+        @intro(fits)
+        when (fits) {
+            case false => {
+                @intro(test) @intro(impossible)
+                @have(rejects, (flag: Bool) -> wordNarrowSign(false, flag) == Result.ok<SignedWord<Zero>, WordRangeFailure>(kept) -> False) {
+                    @intro(flag)
+                    when (flag) {
+                        case false => { @intro(bad) when (bad) {} }
+                        case true => { @intro(bad) when (bad) {} }
+                    }
+                }
+                @have(absurd, False) { @exact(rejects(sign, impossible)) }
+                when (absurd) {}
+            }
+            case true => {
+                @intro(test) @intro(same)
+                @have(found, SignedWord<Zero>(Vec.nil<Bool>, sign) == kept) {
+                    @exact(wordNarrowOkValue(SignedWord<Zero>(Vec.nil<Bool>, sign), kept, same))
+                }
+                @rewriteBack(found)
+                @rewrite(wordAllSignExact(extra, sign)(bits, test))
+                @exact(refl)
+            }
+        }
+    }
+    @exact(finish(wordAllSign(extra, bits, sign), eqRefl(wordAllSign(extra, bits, sign))))
+}
+
+public theorem wordExtendAfterNarrow(width: Nat, extra: Nat):
+    (source: SignedWord<plus(width, extra)>) -> (kept: SignedWord<width>) ->
+        wordNarrowTo(width, extra, source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept) ->
+        wordExtendTo(width, extra, kept) == source by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(source) @intro(kept)
+            when (source) {
+                case SignedWord(bits, sign) => @exact(wordNarrowSignSound(extra, bits, sign, kept))
+            }
+        }
+        case Succ(tail) with ih => {
+            @intro(source) @intro(kept)
+            when (source) {
+                case SignedWord(bits, sign) => {
+                    when (bits) {
+                        case Vec.cons(k, head, rest) => {
+                            @intro(fits)
+                            @exact(wordNarrowPushSound<tail>(extra,
+                                wordNarrowTo(tail, extra, SignedWord<plus(tail, extra)>(rest, sign)),
+                                SignedWord<plus(tail, extra)>(rest, sign), kept, head,
+                                ih(SignedWord<plus(tail, extra)>(rest, sign)), fits))
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem wordNarrowExactlyWhenExtended(width: Nat, extra: Nat,
+    source: SignedWord<plus(width, extra)>, kept: SignedWord<width>):
+    Iff<wordNarrowTo(width, extra, source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept),
+        wordExtendTo(width, extra, kept) == source> by proof {
+    @have(backward, wordExtendTo(width, extra, kept) == source ->
+        wordNarrowTo(width, extra, source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)) {
+        @intro(representation)
+        @rewriteBack(representation)
+        @exact(wordNarrowAfterExtend(width, extra)(kept))
+    }
+    @exact(And(wordExtendAfterNarrow(width, extra)(source, kept), backward))
+}

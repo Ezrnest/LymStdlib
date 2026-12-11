@@ -1,0 +1,135 @@
+package lym.logic.classical.iff
+
+import lym.logic.*
+import lym.logic.classical.negation.*
+import lym.logic.classical.disjunction.*
+
+universe u
+
+// Split the result proposition b; the antecedent may be any Sort, including empty ones.
+public theorem imp_or'<A: Sort u>(b: Prop, c: Prop): Iff<A -> Or<b, c>, Or<A -> b, A -> c>> by proof {
+    @have(forward, (A -> Or<b, c>) -> Or<A -> b, A -> c>) {
+        @intro(f)
+        when (em(b)) {
+            case Or.inl(hb) => @exact(Or.inl<A -> b, A -> c>({ x: A -> hb }))
+            case Or.inr(nb) => @exact(Or.inr<A -> b, A -> c>({ x: A ->
+                orElim(b, c, c, f(x), { hb: b -> falseElimProp(c, nb(hb)) }, { hc: c -> hc })
+            }))
+        }
+    }
+    @have(backward, Or<A -> b, A -> c> -> A -> Or<b, c>) {
+        @intro(choice) @intro(x)
+        @exact(orElim(A -> b, A -> c, Or<b, c>, choice,
+            { f: (A -> b) -> Or.inl<b, c>(f(x)) },
+            { f: (A -> c) -> Or.inr<b, c>(f(x)) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem imp_or(a: Prop, b: Prop, c: Prop): Iff<a -> Or<b, c>, Or<a -> b, a -> c>> by proof {
+    @exact(imp_or'<a>(b, c))
+}
+
+public theorem peirce(a: Prop, b: Prop): ((a -> b) -> a) -> a by proof {
+    @intro(f)
+    @exact(by_contradiction(a, { na: Not<a> -> na(f({ ha: a -> falseElimProp(b, na(ha)) })) }))
+}
+
+public theorem not_iff_not(a: Prop, b: Prop): Iff<Iff<Not<a>, Not<b>>, Iff<a, b>> by proof {
+    @have(forward, Iff<Not<a>, Not<b>> -> Iff<a, b>) {
+        @intro(And(toNotB, toNotA))
+        @exact(And<a -> b, b -> a>(
+            { ha: a -> by_contradiction(b, { nb: Not<b> -> toNotA(nb)(ha) }) },
+            { hb: b -> by_contradiction(a, { na: Not<a> -> toNotB(na)(hb) }) }))
+    }
+    @have(backward, Iff<a, b> -> Iff<Not<a>, Not<b>>) {
+        @intro(same) @exact(Iff.not(a, b, same))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem not_iff_comm(a: Prop, b: Prop): Iff<Iff<Not<a>, b>, Iff<Not<b>, a>> by proof {
+    @have(forward, Iff<Not<a>, b> -> Iff<Not<b>, a>) {
+        @intro(same) @exact(andComm(a -> Not<b>, Not<b> -> a, Iff.not_right(a, b, same)))
+    }
+    @have(backward, Iff<Not<b>, a> -> Iff<Not<a>, b>) {
+        @intro(same) @exact(andComm(b -> Not<a>, Not<a> -> b, Iff.not_right(b, a, same)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem not_iff(a: Prop, b: Prop): Iff<Not<Iff<a, b>>, Iff<Not<a>, b>> by proof {
+    @have(forward, Not<Iff<a, b>> -> Iff<Not<a>, b>) {
+        @intro(noSame)
+        @have(toB, Not<a> -> b) {
+            @intro(na)
+            @exact(by_contradiction(b, { nb: Not<b> -> noSame(And<a -> b, b -> a>(
+                { ha: a -> falseElimProp(b, na(ha)) }, { hb: b -> falseElimProp(a, nb(hb)) })) }))
+        }
+        @have(toNotA, b -> Not<a>) {
+            @intro(hb) @intro(ha)
+            @exact(noSame(And<a -> b, b -> a>({ ignored: a -> hb }, { ignored: b -> ha })))
+        }
+        @exact(And(toB, toNotA))
+    }
+    @have(backward, Iff<Not<a>, b> -> Not<Iff<a, b>>) {
+        @intro(And(negativeToB, bToNegative))
+        @intro(And(toB, toA))
+        @have(na, Not<a>) { @intro(ha) @exact(bToNegative(toB(ha))(ha)) }
+        @exact(na(toA(negativeToB(na))))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem iff_not_comm(a: Prop, b: Prop): Iff<Iff<a, Not<b>>, Iff<b, Not<a>>> by proof {
+    @have(forward, Iff<a, Not<b>> -> Iff<b, Not<a>>) {
+        @intro(same) @exact(andComm(Not<a> -> b, b -> Not<a>, Iff.not_left(a, b, same)))
+    }
+    @have(backward, Iff<b, Not<a>> -> Iff<a, Not<b>>) {
+        @intro(same) @exact(andComm(Not<b> -> a, a -> Not<b>, Iff.not_left(b, a, same)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem iff_iff_and_or_not_and_not(a: Prop, b: Prop):
+    Iff<Iff<a, b>, Or<And<a, b>, And<Not<a>, Not<b>>>> by proof {
+    @have(forward, Iff<a, b> -> Or<And<a, b>, And<Not<a>, Not<b>>>) {
+        @intro(And(toB, toA))
+        when (em(a)) {
+            case Or.inl(ha) => @exact(Or.inl<And<a, b>, And<Not<a>, Not<b>>>(And(ha, toB(ha))))
+            case Or.inr(na) => @exact(Or.inr<And<a, b>, And<Not<a>, Not<b>>>(And(na, Function.mt(b, a, toA, na))))
+        }
+    }
+    @have(backward, Or<And<a, b>, And<Not<a>, Not<b>>> -> Iff<a, b>) {
+        @intro(choice)
+        when (choice) {
+            case Or.inl(both) => proof {
+                @destruct(both, And(ha, hb))
+                @exact(And<a -> b, b -> a>({ ignored: a -> hb }, { ignored: b -> ha }))
+            }
+            case Or.inr(neither) => proof {
+                @destruct(neither, And(na, nb))
+                @exact(And<a -> b, b -> a>(
+                    { ha: a -> falseElimProp(b, na(ha)) }, { hb: b -> falseElimProp(a, nb(hb)) }))
+            }
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem iff_iff_not_or_and_or_not(a: Prop, b: Prop):
+    Iff<Iff<a, b>, And<Or<Not<a>, b>, Or<a, Not<b>>>> by proof {
+    @exact(Iff.and(a -> b, b -> a, Or<Not<a>, b>, Or<a, Not<b>>,
+        imp_iff_not_or(a, b), imp_iff_or_not(b, a)))
+}
+
+public theorem not_and_not_right(a: Prop, b: Prop): Iff<Not<And<a, Not<b>>>, a -> b> by proof {
+    @have(forward, Not<And<a, Not<b>>> -> a -> b) {
+        @intro(noBoth) @intro(ha)
+        @exact(by_contradiction(b, { nb: Not<b> -> noBoth(And(ha, nb)) }))
+    }
+    @have(backward, (a -> b) -> Not<And<a, Not<b>>>) {
+        @intro(f) @intro(And(ha, nb)) @exact(nb(f(ha)))
+    }
+    @exact(And(forward, backward))
+}

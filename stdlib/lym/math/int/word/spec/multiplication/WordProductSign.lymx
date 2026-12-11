@@ -1,0 +1,106 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordSplitClearValue<width: Nat>(bits: Vec<Bool, Succ(width)>, clear: vecLast(bits) == false):
+    wordUnsigned(Succ(width), bits) == wordUnsigned(width, wordDropHighest(width, bits)) by proof {
+    @rewrite(wordUnsignedSplit(bits))
+    @rewrite(clear)
+    @exact(plusZeroRight(wordUnsigned(width, wordDropHighest(width, bits))))
+}
+
+public theorem wordApplyProductSignPositive<width: Nat>(bits: Vec<Bool, Succ(width)>, clear: vecLast(bits) == false):
+    wordInteger(wordApplyProductSign(bits, false)) == intSignedMagnitude(false, wordUnsigned(Succ(width), bits)) by proof {
+    @have(expand, wordInteger(wordApplyProductSign(bits, false)) == intFromDifference(
+        wordUnsigned(width, wordDropHighest(width, bits)), wordSignWeight(width, vecLast(bits)))) { @exact(refl) }
+    @rewrite(expand)
+    @rewrite(clear)
+    @exact(congrArg({ value: Nat -> intFromDifference(value, Zero) },
+        wordUnsigned(width, wordDropHighest(width, bits)), wordUnsigned(Succ(width), bits),
+        eqSym(wordUnsigned(Succ(width), bits), wordUnsigned(width, wordDropHighest(width, bits)),
+            wordSplitClearValue(bits, clear))))
+}
+
+private theorem wordNegatedHighBitMustBeSet<width: Nat>(value: Nat, bits: Vec<Bool, Succ(width)>):
+    natLe(Succ(value), wordWeight(width)) ->
+    plus(value, wordUnsigned(Succ(width), bits)) == wordWeight(Succ(width)) ->
+    vecLast(bits) == true by proof {
+    @intro(fits) @intro(balance)
+    when (boolCases(vecLast(bits))) {
+        case Or.inl(set) => @exact(set)
+        case Or.inr(clear) => {
+            @have(tooSmall, natLe(Succ(plus(value, wordUnsigned(width, wordDropHighest(width, bits)))), wordWeight(Succ(width)))) {
+                @exact(wordNatLeAdd(Succ(value), wordWeight(width), wordUnsigned(width, wordDropHighest(width, bits)),
+                    wordWeight(width), fits, wordNatDropSucc(wordUnsigned(width, wordDropHighest(width, bits)),
+                        wordWeight(width), wordUnsignedBelowWeight(width, wordDropHighest(width, bits)))))
+            }
+            @have(equalWeight, plus(value, wordUnsigned(width, wordDropHighest(width, bits))) == wordWeight(Succ(width))) {
+                @rewriteBack(wordSplitClearValue(bits, clear))
+                @exact(balance)
+            }
+            @have(impossible, natLe(Succ(wordWeight(Succ(width))), wordWeight(Succ(width)))) {
+                @exact(subst({ n: Nat -> natLe(Succ(n), wordWeight(Succ(width))) },
+                    plus(value, wordUnsigned(width, wordDropHighest(width, bits))), wordWeight(Succ(width)), equalWeight, tooSmall))
+            }
+            when (natLeSuccIrreflexive(wordWeight(Succ(width)), impossible)) {}
+        }
+    }
+}
+
+private theorem wordSignLowBalance(magnitude: Nat, low: Nat, weight: Nat,
+    balance: plus(magnitude, plus(low, weight)) == plus(weight, weight)): plus(low, magnitude) == weight by proof {
+    @have(prefixed, plus(weight, plus(low, magnitude)) == plus(weight, weight)) {
+        @rewrite(plusComm(low, magnitude))
+        @rewrite(plusComm(weight, plus(magnitude, low)))
+        @rewrite(plusAssoc(magnitude, low, weight))
+        @exact(balance)
+    }
+    @exact(plusCancelPrefix(weight, plus(low, magnitude), weight, prefixed))
+}
+
+private theorem wordNegativeBitsAsSigned<width: Nat>(bits: Vec<Bool, Succ(width)>, magnitude: Nat,
+    fits: natLe(Succ(magnitude), wordWeight(width)), balance: plus(magnitude, wordUnsigned(Succ(width), bits)) == wordWeight(Succ(width))):
+    wordInteger(SignedWord<width>(wordDropHighest(width, bits), vecLast(bits))) == intSignedMagnitude(true, magnitude) by proof {
+    @have(negative, vecLast(bits) == true) {
+        @exact(wordNegatedHighBitMustBeSet(magnitude, bits, fits, balance))
+    }
+    @have(split, plus(magnitude, plus(wordUnsigned(width, wordDropHighest(width, bits)), wordWeight(width))) ==
+        plus(wordWeight(width), wordWeight(width))) {
+        @have(full, wordUnsigned(Succ(width), bits) == plus(wordUnsigned(width, wordDropHighest(width, bits)), wordWeight(width))) {
+            @rewrite(wordUnsignedSplit(bits))
+            @rewrite(negative)
+            @exact(refl)
+        }
+        @rewriteBack(full)
+        @exact(balance)
+    }
+    @have(expand, wordInteger(SignedWord<width>(wordDropHighest(width, bits), vecLast(bits))) ==
+        intFromDifference(wordUnsigned(width, wordDropHighest(width, bits)), wordSignWeight(width, vecLast(bits)))) { @exact(refl) }
+    @rewrite(expand)
+    @rewrite(negative)
+    @exact(wordSignedNegationFromBalance(wordUnsigned(width, wordDropHighest(width, bits)), magnitude, wordWeight(width),
+        wordSignLowBalance(magnitude, wordUnsigned(width, wordDropHighest(width, bits)), wordWeight(width), split)))
+}
+
+public theorem wordApplyProductSignNegativeNonzero<width: Nat>(bits: Vec<Bool, Succ(width)>):
+    natLe(Succ(Zero), wordUnsigned(Succ(width), bits)) ->
+    natLe(Succ(wordUnsigned(Succ(width), bits)), wordWeight(width)) ->
+    wordInteger(wordApplyProductSign(bits, true)) == intSignedMagnitude(true, wordUnsigned(Succ(width), bits)) by proof {
+    @intro(positive) @intro(fits)
+    @exact(wordNegativeBitsAsSigned(wordNegateBits(bits), wordUnsigned(Succ(width), bits), fits,
+        wordUnsignedNegationBalance(bits, positive)))
+}

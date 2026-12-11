@@ -1,0 +1,35 @@
+package lym.math.algebra.fold
+
+import lym.core.List
+import lym.collections.listAppend
+import lym.collections.List.fold
+import lym.collections.listFoldAppend
+import lym.core.eqSym
+import lym.math.algebra.Monoid
+import lym.math.algebra.Semigroup
+
+public fun <A: Type> monoidFold(context ctx: Monoid<A>, xs: List<A>): A #transparent =
+    List.fold(xs, ctx.identity, ctx.parent.op)
+
+public theorem monoidFoldFrom<A: Type>(context ctx: Monoid<A>, xs: List<A>):
+    (initial: A) -> List.fold(xs, initial, ctx.parent.op) == ctx.parent.op(initial, monoidFold(ctx, xs)) by proof {
+    @induct(xs) {
+        case List.nil => {
+            @intro(initial)
+            @exact(eqSym(ctx.parent.op(initial, ctx.identity), initial, ctx.rightUnit(initial)))
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(initial)
+            @rewrite(ih(ctx.parent.op(initial, head)))
+            @rewrite(ctx.leftUnit(head))
+            @rewrite(ih(head))
+            @exact(ctx.parent.associativity(initial, head, monoidFold(ctx, tail)))
+        }
+    }
+}
+
+public theorem monoidFoldAppend<A: Type>(context ctx: Monoid<A>, xs: List<A>, ys: List<A>):
+    monoidFold(ctx, listAppend(xs, ys)) == ctx.parent.op(monoidFold(ctx, xs), monoidFold(ctx, ys)) by proof {
+    @rewrite(listFoldAppend(xs, ys, ctx.identity, ctx.parent.op))
+    @exact(monoidFoldFrom(ctx, ys)(monoidFold(ctx, xs)))
+}

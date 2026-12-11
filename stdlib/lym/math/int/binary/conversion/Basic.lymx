@@ -1,0 +1,16 @@
+package lym.math.int.binary.conversion
+
+import lym.core.Result
+import lym.collections.Result.map
+import lym.core.*
+import lym.math.int.binary.*
+import lym.math.int.word.*
+import lym.math.int.word.conversion.*
+import lym.math.nat.plus
+
+public fun binaryIntegerExtend(width: Nat, extra: Nat, value: SignedWord<width>): BinaryInteger #transparent =
+    BinaryInteger(plus(width, extra), wordExtendTo(width, extra, value))
+
+public fun binaryIntegerNarrow(width: Nat, extra: Nat, value: SignedWord<plus(width, extra)>):
+    Result<BinaryInteger, WordRangeFailure> #transparent =
+    Result.map(wordNarrowTo(width, extra, value), { kept: SignedWord<width> -> BinaryInteger(width, kept) })

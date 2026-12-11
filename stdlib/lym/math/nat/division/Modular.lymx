@@ -1,0 +1,174 @@
+package lym.math.nat.division
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+// Natural offsets represent either direction of an integer multiple of the modulus.
+public inductive class NatModEq<modulus: Nat, left: Nat, right: Nat>(
+    leftOffset: Nat,
+    rightOffset: Nat,
+    shifted: plus(times(modulus, leftOffset), left) == plus(times(modulus, rightOffset), right)
+): Prop
+
+public theorem natModEqRefl(modulus: Nat, value: Nat): NatModEq<modulus, value, value> by proof {
+    @exact(NatModEq<modulus, value, value>(Zero, Zero, eqRefl(plus(times(modulus, Zero), value))))
+}
+
+public theorem natModEqSymm(modulus: Nat, left: Nat, right: Nat, same: NatModEq<modulus, left, right>):
+    NatModEq<modulus, right, left> by proof {
+    @destruct(same, NatModEq(p, q, shifted))
+    @exact(NatModEq<modulus, right, left>(q, p, eqSym(plus(times(modulus, p), left), plus(times(modulus, q), right), shifted)))
+}
+
+public theorem natModEqTrans(modulus: Nat, left: Nat, middle: Nat, right: Nat,
+    first: NatModEq<modulus, left, middle>, second: NatModEq<modulus, middle, right>):
+    NatModEq<modulus, left, right> by proof {
+    @destruct(first, NatModEq(p, q, firstShift))
+    @destruct(second, NatModEq(s, t, secondShift))
+    @have(combined, plus(times(modulus, plus(p, s)), left) == plus(times(modulus, plus(q, t)), right)) {
+        @rewrite(timesPlusRight(modulus, p, s))
+        @rewrite(timesPlusRight(modulus, q, t))
+        @rewrite(plusAssoc(times(modulus, p), times(modulus, s), left))
+        @rewrite(plusAssoc(times(modulus, q), times(modulus, t), right))
+        @rewrite(plusCommMiddle(times(modulus, p), times(modulus, s), left))
+        @rewrite(firstShift)
+        @rewrite(plusCommMiddle(times(modulus, s), times(modulus, q), middle))
+        @rewrite(secondShift)
+        @exact(refl)
+    }
+    @exact(NatModEq<modulus, left, right>(plus(p, s), plus(q, t), combined))
+}
+
+public theorem natModEqTimesRight(modulus: Nat, left: Nat, right: Nat, factor: Nat, same: NatModEq<modulus, left, right>):
+    NatModEq<modulus, times(left, factor), times(right, factor)> by proof {
+    @destruct(same, NatModEq(p, q, shifted))
+    @have(scaled, plus(times(modulus, times(p, factor)), times(left, factor)) ==
+        plus(times(modulus, times(q, factor)), times(right, factor))) {
+        @rewriteBack(timesAssoc(modulus, p, factor))
+        @rewriteBack(timesAssoc(modulus, q, factor))
+        @rewriteBack(timesPlusLeft(times(modulus, p), left, factor))
+        @rewriteBack(timesPlusLeft(times(modulus, q), right, factor))
+        @rewrite(shifted)
+        @exact(refl)
+    }
+    @exact(NatModEq<modulus, times(left, factor), times(right, factor)>(times(p, factor), times(q, factor), scaled))
+}
+
+public theorem natModEqTimes(modulus: Nat, a: Nat, b: Nat, x: Nat, y: Nat,
+    first: NatModEq<modulus, a, x>, second: NatModEq<modulus, b, y>):
+    NatModEq<modulus, times(a, b), times(x, y)> by proof {
+    @have(sameRight, NatModEq<modulus, times(x, b), times(x, y)>) {
+        @rewrite(timesComm(x, b))
+        @rewrite(timesComm(x, y))
+        @exact(natModEqTimesRight(modulus, b, y, x, second))
+    }
+    @exact(natModEqTrans(modulus, times(a, b), times(x, b), times(x, y),
+        natModEqTimesRight(modulus, a, x, b, first), sameRight))
+}
+
+public theorem natModEqOfDivRem<dividend: Nat, modulus: Nat>(parts: NatDivRem<dividend, modulus>):
+    NatModEq<modulus, dividend, natDivRemRemainder(parts)> by proof {
+    @have(shifted, plus(times(modulus, Zero), dividend) ==
+        plus(times(modulus, natDivRemQuotient(parts)), natDivRemRemainder(parts))) {
+        @rewrite(timesZeroRight(modulus))
+        @exact(natDivRemDecomposition(parts))
+    }
+    @exact(NatModEq<modulus, dividend, natDivRemRemainder(parts)>(Zero, natDivRemQuotient(parts), shifted))
+}
+
+private theorem shiftedZeroOffset(modulus: Nat, value: Nat):
+    plus(times(modulus, Zero), value) == value by proof {
+    @rewrite(timesZeroRight(modulus))
+    @exact(refl)
+}
+
+private theorem shiftedSuccessorOffset(modulus: Nat, offset: Nat, value: Nat):
+    plus(times(modulus, Succ(offset)), value) == plus(modulus, plus(times(modulus, offset), value)) by proof {
+    @rewrite(timesSuccRight(modulus, offset))
+    @exact(plusAssoc(modulus, times(modulus, offset), value))
+}
+
+private theorem belowShiftedSuccessorImpossible(modulus: Nat, value: Nat, offset: Nat, tail: Nat,
+    below: Lt<value, modulus>, same: value == plus(times(modulus, Succ(offset)), tail)): False by proof {
+    @have(atLeastModulus, natLe(modulus, value)) {
+        @rewrite(same)
+        @rewrite(shiftedSuccessorOffset(modulus, offset, tail))
+        @exact(natLePlusPrefix(modulus, plus(times(modulus, offset), tail)))
+    }
+    @exact(natLeSuccIrreflexive(value, natLeTransitive(Succ(value), modulus, value,
+        below, atLeastModulus)))
+}
+
+private theorem shiftedRemaindersUnique(modulus: Nat, left: Nat, right: Nat,
+    leftBelow: Lt<left, modulus>, rightBelow: Lt<right, modulus>, leftOffset: Nat):
+    (rightOffset: Nat) ->
+    plus(times(modulus, leftOffset), left) == plus(times(modulus, rightOffset), right) -> left == right by proof {
+    @induct(leftOffset) {
+        case Zero => {
+            @intro(rightOffset)
+            when (rightOffset) {
+                case Zero => {
+                    @intro(same)
+                    @exact(eqTrans(left, plus(times(modulus, Zero), left), right,
+                        eqSym(plus(times(modulus, Zero), left), left, shiftedZeroOffset(modulus, left)),
+                        eqTrans(plus(times(modulus, Zero), left), plus(times(modulus, Zero), right), right,
+                            same, shiftedZeroOffset(modulus, right))))
+                }
+                case Succ(q) => {
+                    @intro(same)
+                    @have(unshifted, left == plus(times(modulus, Succ(q)), right)) {
+                        @exact(eqTrans(left, plus(times(modulus, Zero), left), plus(times(modulus, Succ(q)), right),
+                            eqSym(plus(times(modulus, Zero), left), left, shiftedZeroOffset(modulus, left)), same))
+                    }
+                    when (belowShiftedSuccessorImpossible(modulus, left, q, right, leftBelow, unshifted)) {}
+                }
+            }
+        }
+        case Succ(p) with ih => {
+            @intro(rightOffset)
+            when (rightOffset) {
+                case Zero => {
+                    @intro(same)
+                    @have(unshifted, right == plus(times(modulus, Succ(p)), left)) {
+                        @exact(eqTrans(right, plus(times(modulus, Zero), right), plus(times(modulus, Succ(p)), left),
+                            eqSym(plus(times(modulus, Zero), right), right, shiftedZeroOffset(modulus, right)),
+                            eqSym(plus(times(modulus, Succ(p)), left), plus(times(modulus, Zero), right), same)))
+                    }
+                    when (belowShiftedSuccessorImpossible(modulus, right, p, left, rightBelow, unshifted)) {}
+                }
+                case Succ(q) => {
+                    @intro(same)
+                    @have(commonPrefix, plus(modulus, plus(times(modulus, p), left)) ==
+                        plus(modulus, plus(times(modulus, q), right))) {
+                        @rewriteBack(shiftedSuccessorOffset(modulus, p, left))
+                        @rewriteBack(shiftedSuccessorOffset(modulus, q, right))
+                        @exact(same)
+                    }
+                    @exact(ih(q, plusCancelPrefix(modulus, plus(times(modulus, p), left),
+                        plus(times(modulus, q), right), commonPrefix)))
+                }
+            }
+        }
+    }
+}
+
+public theorem natModEqRemaindersUnique(modulus: Nat, left: Nat, right: Nat,
+    leftBelow: Lt<left, modulus>, rightBelow: Lt<right, modulus>, same: NatModEq<modulus, left, right>): left == right by proof {
+    @destruct(same, NatModEq(p, q, shifted))
+    @exact(shiftedRemaindersUnique(modulus, left, right, leftBelow, rightBelow, p, q, shifted))
+}
+
+public type IsNatRemainder(remainder: Nat, dividend: Nat, modulus: Nat) =
+    And<Lt<remainder, modulus>, NatModEq<modulus, dividend, remainder>>
+
+public theorem natRemainderCanonical(dividend: Nat, modulus: Nat, remainder: Nat, parts: NatDivRem<dividend, modulus>,
+    correct: IsNatRemainder<remainder, dividend, modulus>): remainder == natDivRemRemainder(parts) by proof {
+    @destruct(correct, And(below, same))
+    @exact(natModEqRemaindersUnique(modulus, remainder, natDivRemRemainder(parts), below, natDivRemSmaller(parts),
+        natModEqTrans(modulus, remainder, dividend, natDivRemRemainder(parts),
+            natModEqSymm(modulus, dividend, remainder, same), natModEqOfDivRem(parts))))
+}

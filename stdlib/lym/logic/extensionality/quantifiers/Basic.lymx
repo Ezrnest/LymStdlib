@@ -1,0 +1,46 @@
+package lym.logic.extensionality.quantifiers
+
+import lym.logic.laws.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.extensionality.*
+
+public theorem forall_prop_congr'(P: Prop, P2: Prop, Q: P -> Prop, Q2: P -> Prop,
+    each: (h: P) -> Iff<Q(h), Q2(h)>, same: Iff<P, P2>):
+    ((h: P) -> Q(h)) == ((h2: P2) -> Q2(andRight(P -> P2, P2 -> P, same, h2))) by proof {
+    @exact(propExt((h: P) -> Q(h), (h2: P2) -> Q2(andRight(P -> P2, P2 -> P, same, h2)),
+        forall_prop_congr(P, P2, Q, Q2, each, same)))
+}
+
+public theorem imp_congr_ctx_eq(A: Prop, B: Prop, C: Prop, D: Prop, ac: A == C, bd: C -> B == D):
+    (A -> B) == (C -> D) by proof {
+    @rewrite(ac)
+    @have(forward, (C -> B) -> C -> D) {
+        @intro(f) @intro(c) @exact(subst({ P: Prop -> P }, B, D, bd(c), f(c)))
+    }
+    @have(backward, (C -> D) -> C -> B) {
+        @intro(f) @intro(c) @exact(subst({ P: Prop -> P }, D, B, eqSym(B, D, bd(c)), f(c)))
+    }
+    @exact(propExt(C -> B, C -> D, And(forward, backward)))
+}
+
+public theorem eq_true_intro(P: Prop, proof: P): P == True by proof {
+    @exact(propExt(P, True, And({ h: P -> True.intro }, { h: True -> proof })))
+}
+
+public theorem eq_false_intro(P: Prop, negative: Not<P>): P == False by proof {
+    @exact(propExt(P, False, And(negative, { impossible: False -> falseElim<P>(impossible) })))
+}
+
+// Semantic counterpart of the non-deprecated mathematical alias, not a new axiom.
+public theorem Iff.eq(P: Prop, Q: Prop, equivalence: Iff<P, Q>): P == Q by proof {
+    @exact(propExt(P, Q, equivalence))
+}
+
+public theorem iff_eq_eq(P: Prop, Q: Prop): Iff<P, Q> == (P == Q) by proof {
+    @have(backward, P == Q -> Iff<P, Q>) {
+        @intro(same) @rewrite(same) @exact(iffRefl(Q))
+    }
+    @exact(propExt(Iff<P, Q>, P == Q, And({ equivalent: Iff<P, Q> -> propExt(P, Q, equivalent) }, backward)))
+}

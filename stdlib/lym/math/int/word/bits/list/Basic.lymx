@@ -1,0 +1,8 @@
+package lym.math.int.word.bits.list
+
+import lym.core.List
+
+public fun wordListConsKnown(bit: Bool, tail: List<Bool>): List<Bool> #transparent = when (bit) {
+    case true => List.cons<Bool>(true, tail)
+    case false => List.cons<Bool>(false, tail)
+}

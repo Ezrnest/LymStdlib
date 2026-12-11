@@ -1,0 +1,163 @@
+package lym.math.int.word.bits.spec
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.bits.*
+import lym.math.int.word.bits.list.value.wordListValue
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordTrimBitValue(bit: Bool, tail: List<Bool>):
+    wordListValue(wordTrimBit(bit, tail)) == plus(wordBitValue(bit), plus(wordListValue(tail), wordListValue(tail))) by proof {
+    when (bit) {
+        case true => @exact(refl)
+        case false => when (tail) { case List.nil => @exact(refl) case List.cons(head, rest) => @exact(refl) }
+    }
+}
+
+public theorem wordTrimBitsValue<width: Nat>(bits: Vec<Bool, width>):
+    wordListValue(wordTrimBits(bits)) == wordUnsigned(width, bits) by proof {
+    @induct(bits) {
+        case Vec.nil => @exact(refl)
+        case Vec.cons(k, bit, tail) with ih => {
+            @rewrite(wordTrimBitValue(bit, wordTrimBits(tail)))
+            @rewrite(ih)
+            @exact(refl)
+        }
+    }
+}
+
+private theorem wordPaddedBitValue<width: Nat>(bit: Bool, tail: Option<Vec<Bool, width>>, result: Vec<Bool, Succ(width)>, expected: Nat):
+    ((bits: Vec<Bool, width>) -> tail == Option.some<Vec<Bool, width>>(bits) -> wordUnsigned(width, bits) == expected) ->
+    wordPadBit(bit, tail) == Option.some<Vec<Bool, Succ(width)>>(result) ->
+    wordUnsigned(Succ(width), result) == plus(wordBitValue(bit), plus(expected, expected)) by proof {
+    when (tail) {
+        case Option.none => { @intro(exactTail) @intro(impossible) when (impossible) {} }
+        case Option.some(bits) => {
+            @intro(exactTail) @intro(path)
+            @have(same, Vec.cons<Bool, width>(bit, bits) == result) {
+                @exact(optionSomeInjective(Vec.cons<Bool, width>(bit, bits), result, path))
+            }
+            @rewriteBack(same)
+            @rewrite(exactTail(bits, eqRefl(Option.some<Vec<Bool, width>>(bits))))
+            @exact(refl)
+        }
+    }
+}
+
+private theorem wordAllZeroConsValue(head: Bool, tail: List<Bool>):
+    (wordListAllZero(tail) == true -> wordListValue(tail) == Zero) ->
+    wordListAllZero(List.cons<Bool>(head, tail)) == true ->
+    wordListValue(List.cons<Bool>(head, tail)) == Zero by proof {
+    when (head) {
+        case true => { @intro(tailZero) @intro(impossible) when (impossible) {} }
+        case false => {
+            @intro(tailZero) @intro(clear)
+            @rewrite(tailZero(clear))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem wordAllZeroListValue(bits: List<Bool>): wordListAllZero(bits) == true -> wordListValue(bits) == Zero by proof {
+    @induct(bits) {
+        case List.nil => { @intro(clear) @exact(refl) }
+        case List.cons(head, tail) with ih => @exact(wordAllZeroConsValue(head, tail, ih))
+    }
+}
+
+private theorem wordPadZeroWidthSound(bits: List<Bool>, result: Vec<Bool, Zero>):
+    wordPadBits(Zero, bits) == Option.some<Vec<Bool, Zero>>(result) -> Zero == wordListValue(bits) by proof {
+    @intro(path)
+    when (boolCases(wordListAllZero(bits))) {
+        case Or.inl(clear) => @exact(eqSym(wordListValue(bits), Zero, wordAllZeroListValue(bits, clear)))
+        case Or.inr(set) => {
+            @have(expand, wordPadBits(Zero, bits) ==
+                (if (wordListAllZero(bits)) Option.some<Vec<Bool, Zero>>(Vec.nil<Bool>) else Option.none<Vec<Bool, Zero>>)) {
+                @exact(refl)
+            }
+            @have(rejected, wordPadBits(Zero, bits) == Option.none<Vec<Bool, Zero>>) {
+                @rewrite(expand)
+                @rewrite(set)
+                @exact(refl)
+            }
+            @have(impossible, Option.none<Vec<Bool, Zero>> == Option.some<Vec<Bool, Zero>>(result)) {
+                @exact(eqTrans(Option.none<Vec<Bool, Zero>>, wordPadBits(Zero, bits), Option.some<Vec<Bool, Zero>>(result),
+                    eqSym(wordPadBits(Zero, bits), Option.none<Vec<Bool, Zero>>, rejected), path))
+            }
+            when (impossible) {}
+        }
+    }
+}
+
+public theorem wordPadBitsValue(width: Nat):
+    (bits: List<Bool>) -> (result: Vec<Bool, width>) ->
+    wordPadBits(width, bits) == Option.some<Vec<Bool, width>>(result) ->
+    wordUnsigned(width, result) == wordListValue(bits) by proof {
+    @induct(width) {
+        case Zero => { @intro(bits) @intro(result) @exact(wordPadZeroWidthSound(bits, result)) }
+        case Succ(rest) with ih => {
+            @intro(bits) @intro(result)
+            when (bits) {
+                case List.nil => {
+                    @intro(path)
+                    @have(same, vecReplicate(Succ(rest), false) == result) {
+                        @exact(optionSomeInjective(vecReplicate(Succ(rest), false), result, path))
+                    }
+                    @rewriteBack(same)
+                    @exact(wordUnsignedZeros(Succ(rest)))
+                }
+                case List.cons(head, tail) => {
+                    @intro(path)
+                    @exact(wordPaddedBitValue(head, wordPadBits(rest, tail), result, wordListValue(tail), ih(tail), path))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordListValueLowClear(bit: Bool, tail: Nat):
+    plus(wordBitValue(bit), plus(tail, tail)) == Zero -> bit == false by proof {
+    when (bit) {
+        case false => { @intro(zero) @exact(refl) }
+        case true => { @intro(impossible) when (impossible) {} }
+    }
+}
+
+private theorem wordListValueTailZero(bit: Bool, tail: Nat):
+    plus(wordBitValue(bit), plus(tail, tail)) == Zero -> tail == Zero by proof {
+    when (bit) {
+        case true => { @intro(impossible) when (impossible) {} }
+        case false => when (tail) {
+            case Zero => { @intro(zero) @exact(refl) }
+            case Succ(rest) => { @intro(impossible) when (impossible) {} }
+        }
+    }
+}
+
+private theorem wordListConsZero(head: Bool, tail: List<Bool>):
+    (wordListValue(tail) == Zero -> wordListAllZero(tail) == true) ->
+    wordListValue(List.cons<Bool>(head, tail)) == Zero ->
+    wordListAllZero(List.cons<Bool>(head, tail)) == true by proof {
+    @intro(tailComplete) @intro(zero)
+    @have(clear, head == false) { @exact(wordListValueLowClear(head, wordListValue(tail), zero)) }
+    @have(tailZero, wordListAllZero(tail) == true) {
+        @exact(tailComplete(wordListValueTailZero(head, wordListValue(tail), zero)))
+    }
+    @rewrite(clear)
+    @exact(tailZero)
+}
+
+public theorem wordAllZeroListComplete(bits: List<Bool>): wordListValue(bits) == Zero -> wordListAllZero(bits) == true by proof {
+    @induct(bits) {
+        case List.nil => { @intro(zero) @exact(refl) }
+        case List.cons(head, tail) with ih => @exact(wordListConsZero(head, tail, ih))
+    }
+}

@@ -1,0 +1,25 @@
+package lym.math.int.binary.spec
+
+import lym.core.*
+import lym.math.int.*
+import lym.math.int.binary.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.wordInteger
+import lym.math.int.word.spec.addition.wordAddWideExact
+
+public fun binaryIntegerValue(value: BinaryInteger): Int #transparent = when (value) {
+    case BinaryInteger(width, word) => wordInteger(word)
+}
+
+public theorem binaryIntegerAddExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    binaryIntegerValue(binaryIntegerAdd(left, right)) == intAdd(wordInteger(left), wordInteger(right)) by proof {
+    @exact(wordAddWideExact(left, right))
+}
+
+// Check the candidate as binary data before transporting the mathematical result.
+public theorem binaryIntegerAddCandidateExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>,
+    candidate: BinaryInteger, checked: binaryIntegerAdd(left, right) == candidate):
+    binaryIntegerValue(candidate) == intAdd(wordInteger(left), wordInteger(right)) by proof {
+    @rewriteBack(checked)
+    @exact(binaryIntegerAddExact(left, right))
+}

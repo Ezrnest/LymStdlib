@@ -1,0 +1,15 @@
+package lym.math.algebra
+
+public interface Semiring<A: Type> {
+    context val add: Add<A, A, A>
+    context val mul: Mul<A, A, A>
+
+    fun zero(): A
+    fun one(): A
+
+    theorem addAssoc(a: A, b: A, c: A): (a + b) + c == a + (b + c)
+    theorem addComm(a: A, b: A): a + b == b + a
+    theorem mulAssoc(a: A, b: A, c: A): (a * b) * c == a * (b * c)
+    theorem leftDistrib(a: A, b: A, c: A): a * (b + c) == (a * b) + (a * c)
+    theorem rightDistrib(a: A, b: A, c: A): (a + b) * c == (a * c) + (b * c)
+}

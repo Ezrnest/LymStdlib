@@ -1,0 +1,24 @@
+package lym.collections.daily.count
+
+import lym.collections.filter.*
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+
+universe u, v
+
+public theorem listFilterSizeCount<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    listSize(listFilter(xs, predicate)) == List.count(xs, predicate) by proof {
+    @induct(xs) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => {
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => { @rewrite(accepted) @rewrite(ih) @exact(refl) }
+                case Or.inr(rejected) => { @rewrite(rejected) @exact(ih) }
+            }
+        }
+    }
+}

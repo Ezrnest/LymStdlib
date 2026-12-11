@@ -1,0 +1,30 @@
+package lym.program.buffer.sort
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.sort.*
+import lym.collections.sort.mergesort.*
+import lym.collections.update.*
+import lym.program.buffer.*
+
+public fun <A: Type> bufferHeapSort(heap: BufferHeap<A>, id: Nat, before: A -> A -> Bool,
+    relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)): BufferHeap<A>
+    #requires (live) { listInBounds(heap, id) }
+    #ensures { Exists<List<A>, { contents: List<A> ->
+        And<sameExceptAt(heap, result, id, contents),
+            And<listSorted(contents, relation), ListPerm<A, listGet(heap, id, live), contents>>> }> } by proof {
+        @have(orderedAndPermuted, And<listSorted(contents, relation), ListPerm<A, listGet(heap, id, live), contents>>) {
+            @exact(Subtype.property(sorted))
+        }
+        @exact(Exists(contents, And(replaceAt.ensures(heap, Size(id), contents), orderedAndPermuted)))
+    }
+= {
+    val original = listGet(heap, id, live)
+    val sorted = listMergeSort(original, before, relation, transitive, compareTrue, compareFalse)
+    val contents = Subtype.value(sorted)
+    return replaceAt(heap, Size(id), contents)
+}

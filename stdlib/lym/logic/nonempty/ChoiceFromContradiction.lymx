@@ -1,0 +1,9 @@
+package lym.logic.nonempty
+
+import lym.logic.*
+
+universe u
+
+// The contradiction-to-value operation is a premise, not an added choice principle.
+public fun <A: Sort u> choiceOfByContradiction(contra: Not<A -> False> -> A, inhabited: Nonempty<A>): A =
+    contra({ absent: (A -> False) -> nonemptyElim(False, inhabited, absent) })

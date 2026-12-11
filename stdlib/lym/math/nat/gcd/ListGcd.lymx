@@ -1,0 +1,143 @@
+package lym.math.nat.gcd
+
+import lym.math.nat.divisibility.*
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.collections.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public fun allDivides(divisor: Nat, values: List<Nat>): Prop = when (values) {
+    case List.nil => True
+    case List.cons(head, tail) => And<Divides<divisor, head>, allDivides(divisor, tail)>
+}
+
+public type AllDivides(divisor: Nat, values: List<Nat>) = allDivides(divisor, values)
+
+public type SameListDivisors(gcd: Nat, values: List<Nat>) =
+    (divisor: Nat) -> Iff<Divides<divisor, gcd>, AllDivides<divisor, values>>
+
+public type IsListGcd(gcd: Nat, values: List<Nat>) =
+    And<AllDivides<gcd, values>, (divisor: Nat) -> AllDivides<divisor, values> -> Divides<divisor, gcd>>
+
+public theorem allDividesSnoc(divisor: Nat, values: List<Nat>):
+    (item: Nat) -> Iff<AllDivides<divisor, listAppend(values, List.cons<Nat>(item, List.nil<Nat>))>,
+        And<AllDivides<divisor, values>, Divides<divisor, item>>> by proof {
+    @induct(values) {
+        case List.nil => {
+            @intro(item)
+            @exact(And(andComm(Divides<divisor, item>, True), andComm(True, Divides<divisor, item>)))
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(item)
+            @destruct(ih(item), And(split, combine))
+            @have(forward, AllDivides<divisor, listAppend(List.cons<Nat>(head, tail), List.cons<Nat>(item, List.nil<Nat>))> ->
+                And<AllDivides<divisor, List.cons<Nat>(head, tail)>, Divides<divisor, item>>) {
+                @intro(And(dividesHead, dividesTailAndItem))
+                @destruct(split(dividesTailAndItem), And(dividesTail, dividesItem))
+                @exact(And(And(dividesHead, dividesTail), dividesItem))
+            }
+            @have(backward, And<AllDivides<divisor, List.cons<Nat>(head, tail)>, Divides<divisor, item>> ->
+                AllDivides<divisor, listAppend(List.cons<Nat>(head, tail), List.cons<Nat>(item, List.nil<Nat>))>) {
+                @intro(And(And(dividesHead, dividesTail), dividesItem))
+                @exact(And(dividesHead, combine(And(dividesTail, dividesItem))))
+            }
+            @exact(And(forward, backward))
+        }
+    }
+}
+
+public theorem allDividesTakeSucc(divisor: Nat, values: List<Nat>, index: Nat, item: Nat,
+    at: listAtValue(values, index, item)):
+    Iff<AllDivides<divisor, listTake(values, Succ(index))>,
+        And<AllDivides<divisor, listTake(values, index)>, Divides<divisor, item>>> by proof {
+    @have(valid, listInBounds(values, index)) { @exact(listAtBounds(values, index, item, at)) }
+    @have(same, listGet(values, index, valid) == item) {
+        @exact(listAtUnique(values, index, listGet(values, index, valid), item, listGetAt(values, index, valid), at))
+    }
+    @rewrite(listTakeSuccAt(values, index, valid))
+    @rewrite(same)
+    @exact(allDividesSnoc(divisor, listTake(values, index), item))
+}
+
+public theorem sameListDivisorsTakeZero(values: List<Nat>):
+    SameListDivisors<Zero, listTake(values, Zero)> by proof {
+    @rewrite(listTakeZero(values))
+    @intro(divisor)
+    @exact(And({ divides: Divides<divisor, Zero> -> True.intro }, { empty: True -> dividesZero(divisor) }))
+}
+
+public theorem sameListDivisorsTakeSucc(values: List<Nat>, index: Nat, item: Nat, before: Nat, after: Nat,
+    at: listAtValue(values, index, item), current: SameListDivisors<before, listTake(values, index)>,
+    updated: IsGcd<after, before, item>): SameListDivisors<after, listTake(values, Succ(index))> by proof {
+    @intro(divisor)
+    @destruct(current(divisor), And(toPrefix, fromPrefix))
+    @destruct(gcdIffDivides(after, before, item, divisor, updated), And(toPair, fromPair))
+    @destruct(allDividesTakeSucc(divisor, values, index, item, at), And(split, combine))
+    @have(forward, Divides<divisor, after> -> AllDivides<divisor, listTake(values, Succ(index))>) {
+        @intro(dividesAfter)
+        @destruct(toPair(dividesAfter), And(dividesBefore, dividesItem))
+        @exact(combine(And(toPrefix(dividesBefore), dividesItem)))
+    }
+    @have(backward, AllDivides<divisor, listTake(values, Succ(index))> -> Divides<divisor, after>) {
+        @intro(dividesNext)
+        @destruct(split(dividesNext), And(dividesPrefix, dividesItem))
+        @exact(fromPair(And(fromPrefix(dividesPrefix), dividesItem)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem listGcdFromSameListDivisors(g: Nat, values: List<Nat>, same: SameListDivisors<g, values>):
+    IsListGcd<g, values> by proof {
+    @destruct(same(g), And(forward, backward))
+    @have(greatest, (divisor: Nat) -> AllDivides<divisor, values> -> Divides<divisor, g>) {
+        @intro(divisor) @intro(dividesAll)
+        @destruct(same(divisor), And(toAll, fromAll))
+        @exact(fromAll(dividesAll))
+    }
+    @exact(And(forward(dividesRefl(g)), greatest))
+}
+
+public theorem listGcdFromPrefix(g: Nat, values: List<Nat>, prefix: SameListDivisors<g, listTake(values, listSize(values))>):
+    IsListGcd<g, values> by proof {
+    @have(same, SameListDivisors<g, values>) {
+        @rewriteBack(listTakeSize(values)) @exact(prefix)
+    }
+    @exact(listGcdFromSameListDivisors(g, values, same))
+}
+
+public theorem allDividesOne(values: List<Nat>): AllDivides<Succ(Zero), values> by proof {
+    @induct(values) {
+        case List.nil => @exact(True.intro)
+        case List.cons(head, tail) with ih => @exact(And(dividesOne(head), ih))
+    }
+}
+
+public theorem allDividesTake(divisor: Nat, values: List<Nat>):
+    (count: Nat) -> AllDivides<divisor, values> -> AllDivides<divisor, listTake(values, count)> by proof {
+    @induct(values) {
+        case List.nil => { @intro(count) @intro(empty) @exact(True.intro) }
+        case List.cons(head, tail) with ih => {
+            @intro(count)
+            when (count) {
+                case Zero => { @intro(whole) @exact(True.intro) }
+                case Succ(previous) => {
+                    @intro(And(dividesHead, dividesTail))
+                    @exact(And(dividesHead, ih(previous, dividesTail)))
+                }
+            }
+        }
+    }
+}
+
+public theorem listGcdOneFromPrefix(values: List<Nat>, count: Nat,
+    prefix: SameListDivisors<Succ(Zero), listTake(values, count)>): IsListGcd<Succ(Zero), values> by proof {
+    @have(greatest, (divisor: Nat) -> AllDivides<divisor, values> -> Divides<divisor, Succ(Zero)>) {
+        @intro(divisor) @intro(whole)
+        @destruct(prefix(divisor), And(toPrefix, fromPrefix))
+        @exact(fromPrefix(allDividesTake(divisor, values, count, whole)))
+    }
+    @exact(And(allDividesOne(values), greatest))
+}

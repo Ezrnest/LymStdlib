@@ -1,0 +1,21 @@
+package lym.math.int.word.bits.list.value
+
+import lym.core.List
+import lym.core.*
+import lym.math.int.word.bits.list.wordListConsKnown
+import lym.math.int.word.circuit.wordBitValue
+import lym.math.nat.plus
+import lym.core.Nat.Zero
+
+public fun wordListValue(bits: List<Bool>): Nat #transparent = when (bits) {
+    case List.nil => Zero
+    case List.cons(bit, rest) => {
+        val tail = wordListValue(rest)
+        plus(wordBitValue(bit), plus(tail, tail))
+    }
+}
+
+public theorem wordListConsKnownValue(bit: Bool, tail: List<Bool>):
+    wordListValue(wordListConsKnown(bit, tail)) == plus(wordBitValue(bit), plus(wordListValue(tail), wordListValue(tail))) by proof {
+    when (bit) { case true => @exact(refl) case false => @exact(refl) }
+}

@@ -1,0 +1,55 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.collections.vector.*
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+public theorem wordEncodeProductSignFits<width: Nat>(bits: Vec<Bool, Succ(width)>):
+    natLe(Succ(wordUnsigned(Succ(width), bits)), wordWeight(width)) -> vecLast(bits) == false by proof {
+    @intro(bound)
+    when (boolCases(vecLast(bits))) {
+        case Or.inr(clear) => @exact(clear)
+        case Or.inl(set) => {
+            @have(tooLarge, natLe(wordWeight(width), wordUnsigned(Succ(width), bits))) {
+                @rewrite(wordUnsignedSplit(bits))
+                @rewrite(set)
+                @rewrite(plusComm(wordUnsigned(width, wordDropHighest(width, bits)), wordWeight(width)))
+                @exact(natLePlusPrefix(wordWeight(width), wordUnsigned(width, wordDropHighest(width, bits))))
+            }
+            when (natLeSuccIrreflexive(wordUnsigned(Succ(width), bits),
+                natLeTransitive(Succ(wordUnsigned(Succ(width), bits)), wordWeight(width),
+                    wordUnsigned(Succ(width), bits), bound, tooLarge))) {}
+        }
+    }
+}
+
+public theorem wordEncodeProductWithClearSign<width: Nat>(bits: Vec<Bool, Succ(width)>, negative: Bool):
+    vecLast(bits) == false ->
+    wordEncodeProduct(Option.some<Vec<Bool, Succ(width)>>(bits), negative) ==
+        Result.ok<SignedWord<width>, WordRangeFailure>(wordApplyProductSign(bits, negative)) by proof {
+    @intro(clear)
+    @have(expand, wordEncodeProduct(Option.some<Vec<Bool, Succ(width)>>(bits), negative) ==
+        (if (vecLast(bits)) Result.err<SignedWord<width>, WordRangeFailure>(if (negative) WordRangeFailure.below else WordRangeFailure.above)
+        else Result.ok<SignedWord<width>, WordRangeFailure>(wordApplyProductSign(bits, negative)))) { @exact(refl) }
+    @rewrite(expand)
+    @rewrite(clear)
+    @exact(refl)
+}
+
+public theorem wordEncodeProductFits<width: Nat>(bits: Vec<Bool, Succ(width)>, negative: Bool):
+    natLe(Succ(wordUnsigned(Succ(width), bits)), wordWeight(width)) ->
+    Exists<SignedWord<width>, { value: SignedWord<width> ->
+        wordEncodeProduct(Option.some<Vec<Bool, Succ(width)>>(bits), negative) == Result.ok<SignedWord<width>, WordRangeFailure>(value) }> by proof {
+    @intro(bound)
+    @exact(Exists(wordApplyProductSign(bits, negative),
+        wordEncodeProductWithClearSign(bits, negative, wordEncodeProductSignFits(bits, bound))))
+}

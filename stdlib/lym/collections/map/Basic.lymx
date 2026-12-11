@@ -1,0 +1,111 @@
+package lym.collections.map
+
+import lym.core.Option
+import lym.core.*
+import lym.logic.*
+import lym.logic.decidable.beq.DecidableEq
+import lym.logic.decidable.*
+
+universe u, v
+
+public inductive class Map<K: Type u, V: Type v>: Type max(u, v) {
+    case empty: Map<K, V>
+    case entry(key: K, value: V, tail: Map<K, V>): Map<K, V>
+}
+
+public fun <K: Type u, V: Type v> mapEmpty(): Map<K, V> = Map.empty<K, V>
+
+public fun <K: Type u, V: Type v> mapLookup(equal: DecidableEq<K>, entries: Map<K, V>, key: K): Option<V> = when (entries) {
+    case Map.empty => Option.none<V>
+    case Map.entry(storedKey, storedValue, tail) => when (decide(equal(key, storedKey))) {
+        case true => Option.some<V>(storedValue)
+        case false => mapLookup(equal, tail, key)
+    }
+}
+
+public fun <K: Type u, V: Type v> mapInsert(equal: DecidableEq<K>, entries: Map<K, V>, key: K, value: V): Map<K, V> = when (entries) {
+    case Map.empty => Map.entry<K, V>(key, value, Map.empty<K, V>)
+    case Map.entry(storedKey, storedValue, tail) => when (decide(equal(key, storedKey))) {
+        case true => Map.entry<K, V>(storedKey, value, tail)
+        case false => Map.entry<K, V>(storedKey, storedValue, mapInsert(equal, tail, key, value))
+    }
+}
+
+private theorem mapKeyMatchesSelf<K: Type u>(equal: DecidableEq<K>, key: K): decide(equal(key, key)) == true by proof {
+    @destruct(decideTrueIff(key == key, equal(key, key)), And(toEq, fromEq))
+    @exact(fromEq(eqRefl(key)))
+}
+
+private theorem mapKeyMisses<K: Type u>(equal: DecidableEq<K>, query: K, key: K, different: Not<query == key>):
+    decide(equal(query, key)) == false by proof {
+    @destruct(decideFalseIff(query == key, equal(query, key)), And(toDifferent, fromDifferent))
+    @exact(fromDifferent(different))
+}
+
+public theorem mapLookupEmpty<K: Type u, V: Type v>(equal: DecidableEq<K>, key: K):
+    mapLookup(equal, mapEmpty<K, V>(), key) == Option.none<V> by proof { @exact(refl) }
+
+public theorem mapLookupInsertTarget<K: Type u, V: Type v>(equal: DecidableEq<K>, entries: Map<K, V>, key: K, value: V):
+    mapLookup(equal, mapInsert(equal, entries, key, value), key) == Option.some<V>(value) by proof {
+    @induct(entries) {
+        case Map.empty => { @rewrite(mapKeyMatchesSelf(equal, key)) @exact(refl) }
+        case Map.entry(storedKey, storedValue, tail) with ih => {
+            when (boolCases(decide(equal(key, storedKey)))) {
+                case Or.inl(matches) => { @rewrite(matches) @rewrite(matches) @exact(refl) }
+                case Or.inr(misses) => { @rewrite(misses) @rewrite(misses) @exact(ih) }
+            }
+        }
+    }
+}
+
+public theorem mapLookupInsertOther<K: Type u, V: Type v>(equal: DecidableEq<K>, entries: Map<K, V>, key: K, value: V,
+    query: K, different: Not<query == key>):
+    mapLookup(equal, mapInsert(equal, entries, key, value), query) == mapLookup(equal, entries, query) by proof {
+    @induct(entries) {
+        case Map.empty => { @rewrite(mapKeyMisses(equal, query, key, different)) @exact(refl) }
+        case Map.entry(storedKey, storedValue, tail) with ih => {
+            when (boolCases(decide(equal(key, storedKey)))) {
+                case Or.inl(matches) => {
+                    @destruct(decideTrueIff(key == storedKey, equal(key, storedKey)), And(toEq, fromEq))
+                    @have(queryDifferent, Not<query == storedKey>) {
+                        @intro(same)
+                        @exact(different(eqTrans(query, storedKey, key, same,
+                            eqSym(key, storedKey, toEq(matches)))))
+                    }
+                    @rewrite(matches)
+                    @rewrite(mapKeyMisses(equal, query, storedKey, queryDifferent))
+                    @exact(refl)
+                }
+                case Or.inr(misses) => {
+                    @rewrite(misses)
+                    when (boolCases(decide(equal(query, storedKey)))) {
+                        case Or.inl(queryMatches) => { @rewrite(queryMatches) @exact(refl) }
+                        case Or.inr(queryMisses) => { @rewrite(queryMisses) @exact(ih) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+public theorem mapLookupAfterInsert<K: Type u, V: Type v>(equal: DecidableEq<K>, entries: Map<K, V>,
+    key: K, value: V, query: K):
+    mapLookup(equal, mapInsert(equal, entries, key, value), query) ==
+        (if (decide(equal(query, key))) Option.some<V>(value) else mapLookup(equal, entries, query))
+    by proof {
+        when (boolCases(decide(equal(query, key)))) {
+            case Or.inl(matches) => {
+                @destruct(decideTrueIff(query == key, equal(query, key)), And(toEq, fromEq))
+                @rewrite(matches)
+                @exact(eqTrans(mapLookup(equal, mapInsert(equal, entries, key, value), query),
+                    mapLookup(equal, mapInsert(equal, entries, key, value), key), Option.some<V>(value),
+                    congrArg({ q: K -> mapLookup(equal, mapInsert(equal, entries, key, value), q) }, query, key, toEq(matches)),
+                    mapLookupInsertTarget(equal, entries, key, value)))
+            }
+            case Or.inr(misses) => {
+                @destruct(decideFalseIff(query == key, equal(query, key)), And(toDifferent, fromDifferent))
+                @rewrite(misses)
+                @exact(mapLookupInsertOther(equal, entries, key, value, query, toDifferent(misses)))
+            }
+        }
+    }

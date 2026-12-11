@@ -1,0 +1,359 @@
+package lym.text.decimal
+
+import lym.collections.*
+import lym.collections.listDrop
+import lym.collections.listDropZero
+import lym.collections.List.map
+import lym.collections.listSize
+import lym.collections.option.Option.fold
+import lym.core.*
+import lym.logic.*
+import lym.text.*
+import lym.text.decimal.model.*
+
+public inductive class DecimalTokenPrefix(first: DecimalDigit, following: List<DecimalDigit>, rest: List<Char>): Type
+
+public fun decimalTokenPrefixDigits(prefix: DecimalTokenPrefix): List<DecimalDigit> #transparent = when (prefix) {
+    case DecimalTokenPrefix(first, following, rest) => List.cons<DecimalDigit>(first, following)
+}
+
+public fun decimalTokenPrefixRest(prefix: DecimalTokenPrefix): List<Char> #transparent = when (prefix) {
+    case DecimalTokenPrefix(first, following, rest) => rest
+}
+
+public fun decimalTokenPrefixValue(prefix: DecimalTokenPrefix): Nat #transparent = decimalValue(decimalTokenPrefixDigits(prefix))
+
+public fun asciiDecimalBoundary(units: List<Char>): Prop = when (units) {
+    case List.nil => True
+    case List.cons(first, following) => (digit: DecimalDigit) -> Not<first == decimalDigitChar(digit)>
+}
+
+private fun extendDecimalPrefix(digit: DecimalDigit, following: List<Char>, scanned: Option<DecimalTokenPrefix>): Option<DecimalTokenPrefix> #transparent = when (scanned) {
+    case Option.none => Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(digit, List.nil<DecimalDigit>, following))
+    case Option.some(prefix) => Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(digit, decimalTokenPrefixDigits(prefix), decimalTokenPrefixRest(prefix)))
+}
+
+// Read the original tail only after the classifier accepts the head.
+public fun scanDecimalPrefixWith(units: List<Char>, classify: Char -> Option<DecimalDigit>): Option<DecimalTokenPrefix> #transparent =
+    when (units) {
+        case List.nil => Option.none<DecimalTokenPrefix>
+        case List.cons(first, following) => Option.fold<DecimalDigit, Option<DecimalTokenPrefix>>(
+            classify(first), { unused: Unit -> Option.none<DecimalTokenPrefix> },
+            { digit: DecimalDigit -> extendDecimalPrefix(digit, following, scanDecimalPrefixWith(following, classify)) })
+    }
+
+public fun scanAsciiDecimalPrefix(units: List<Char>): Option<DecimalTokenPrefix> =
+    scanDecimalPrefixWith(units, charDecimalDigit)
+
+private theorem scanDecimalPrefixStep(first: Char, following: List<Char>, classify: Char -> Option<DecimalDigit>,
+    choice: Option<DecimalDigit>, read: classify(first) == choice):
+    scanDecimalPrefixWith(List.cons<Char>(first, following), classify) ==
+        Option.fold<DecimalDigit, Option<DecimalTokenPrefix>>(choice, { unused: Unit -> Option.none<DecimalTokenPrefix> },
+            { digit: DecimalDigit -> extendDecimalPrefix(digit, following, scanDecimalPrefixWith(following, classify)) }) by proof {
+    @rewriteBack(read) @exact(refl)
+}
+
+// A successful scan consumes one code unit per classified digit. A rejected head is kept with its tail.
+public inductive class DecimalPrefixScan<classify: Char -> Option<DecimalDigit>,
+    input: List<Char>, result: Option<DecimalTokenPrefix>>: Prop {
+    case end(classify: Char -> Option<DecimalDigit>):
+        DecimalPrefixScan<classify, List.nil<Char>, Option.none<DecimalTokenPrefix>>
+    case stop(classify: Char -> Option<DecimalDigit>, head: Char, tail: List<Char>,
+        rejected: classify(head) == Option.none<DecimalDigit>):
+        DecimalPrefixScan<classify, List.cons<Char>(head, tail), Option.none<DecimalTokenPrefix>>
+    case first(classify: Char -> Option<DecimalDigit>, head: Char, tail: List<Char>,
+        digit: DecimalDigit, accepted: classify(head) == Option.some<DecimalDigit>(digit),
+        later: DecimalPrefixScan<classify, tail, Option.none<DecimalTokenPrefix>>):
+        DecimalPrefixScan<classify, List.cons<Char>(head, tail),
+            Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(digit, List.nil<DecimalDigit>, tail))>
+    case next(classify: Char -> Option<DecimalDigit>, head: Char, tail: List<Char>,
+        digit: DecimalDigit, suffix: DecimalTokenPrefix, accepted: classify(head) == Option.some<DecimalDigit>(digit),
+        later: DecimalPrefixScan<classify, tail, Option.some<DecimalTokenPrefix>(suffix)>):
+        DecimalPrefixScan<classify, List.cons<Char>(head, tail), Option.some<DecimalTokenPrefix>(
+            DecimalTokenPrefix(digit, decimalTokenPrefixDigits(suffix), decimalTokenPrefixRest(suffix)))>
+}
+
+private theorem scanDecimalPrefixHeadSound(classify: Char -> Option<DecimalDigit>, head: Char, tail: List<Char>,
+    laterResult: Option<DecimalTokenPrefix>):
+    DecimalPrefixScan<classify, tail, laterResult> ->
+    (choice: Option<DecimalDigit>) -> classify(head) == choice ->
+    DecimalPrefixScan<classify, List.cons<Char>(head, tail),
+        Option.fold<DecimalDigit, Option<DecimalTokenPrefix>>(choice, { unused: Unit -> Option.none<DecimalTokenPrefix> },
+            { digit: DecimalDigit -> extendDecimalPrefix(digit, tail, laterResult) })> by proof {
+    when (laterResult) {
+        case Option.none => {
+            @intro(later) @intro(choice)
+            when (choice) {
+                case Option.none => { @intro(rejected) @exact(DecimalPrefixScan.stop(classify, head, tail, rejected)) }
+                case Option.some(digit) => { @intro(accepted) @exact(DecimalPrefixScan.first(classify, head, tail, digit, accepted, later)) }
+            }
+        }
+        case Option.some(suffix) => {
+            @intro(later) @intro(choice)
+            when (choice) {
+                case Option.none => { @intro(rejected) @exact(DecimalPrefixScan.stop(classify, head, tail, rejected)) }
+                case Option.some(digit) => { @intro(accepted) @exact(DecimalPrefixScan.next(classify, head, tail, digit, suffix, accepted, later)) }
+            }
+        }
+    }
+}
+
+public theorem scanDecimalPrefixWithSound(units: List<Char>, classify: Char -> Option<DecimalDigit>):
+    DecimalPrefixScan<classify, units, scanDecimalPrefixWith(units, classify)> by proof {
+    @induct(units) {
+        case List.nil => @exact(DecimalPrefixScan.end(classify))
+        case List.cons(head, tail) with ih => {
+            @rewrite(scanDecimalPrefixStep(head, tail, classify, classify(head), eqRefl(classify(head))))
+            @exact(scanDecimalPrefixHeadSound(classify, head, tail, scanDecimalPrefixWith(tail, classify))(
+                ih, classify(head), eqRefl(classify(head))))
+        }
+    }
+}
+
+public theorem scanDecimalPrefixWithComplete(units: List<Char>, classify: Char -> Option<DecimalDigit>,
+    result: Option<DecimalTokenPrefix>, scan: DecimalPrefixScan<classify, units, result>):
+    scanDecimalPrefixWith(units, classify) == result by proof {
+    @induct(scan) {
+        case DecimalPrefixScan.end(classify) => @exact(refl)
+        case DecimalPrefixScan.stop(classify, head, tail, rejected) => {
+            @rewrite(scanDecimalPrefixStep(head, tail, classify, Option.none<DecimalDigit>, rejected))
+            @exact(refl)
+        }
+        case DecimalPrefixScan.first(classify, head, tail, digit, accepted, later) with ih => {
+            @rewrite(scanDecimalPrefixStep(head, tail, classify, Option.some<DecimalDigit>(digit), accepted))
+            @rewrite(ih) @exact(refl)
+        }
+        case DecimalPrefixScan.next(classify, head, tail, digit, suffix, accepted, later) with ih => {
+            @rewrite(scanDecimalPrefixStep(head, tail, classify, Option.some<DecimalDigit>(digit), accepted))
+            @rewrite(ih) @exact(refl)
+        }
+    }
+}
+
+private fun decimalPrefixOffsetSpec(units: List<Char>, result: Option<DecimalTokenPrefix>): Prop = when (result) {
+    case Option.none => True
+    case Option.some(prefix) => listDrop(units, listSize(decimalTokenPrefixDigits(prefix))) == decimalTokenPrefixRest(prefix)
+}
+
+private theorem decimalPrefixScanRestAtOffset(units: List<Char>, classify: Char -> Option<DecimalDigit>,
+    result: Option<DecimalTokenPrefix>, scan: DecimalPrefixScan<classify, units, result>):
+    decimalPrefixOffsetSpec(units, result) by proof {
+    @induct(scan) {
+        case DecimalPrefixScan.end(classify) => @exact(True.intro)
+        case DecimalPrefixScan.stop(classify, head, tail, rejected) => @exact(True.intro)
+        case DecimalPrefixScan.first(classify, head, tail, digit, accepted, later) with ih => @exact(listDropZero(tail))
+        case DecimalPrefixScan.next(classify, head, tail, digit, suffix, accepted, later) with ih => @exact(ih)
+    }
+}
+
+public theorem scanDecimalPrefixRestAtOffset(units: List<Char>, classify: Char -> Option<DecimalDigit>,
+    prefix: DecimalTokenPrefix, found: scanDecimalPrefixWith(units, classify) == Option.some<DecimalTokenPrefix>(prefix)):
+    listDrop(units, listSize(decimalTokenPrefixDigits(prefix))) == decimalTokenPrefixRest(prefix) by proof {
+    @exact(subst({ result: Option<DecimalTokenPrefix> -> decimalPrefixOffsetSpec(units, result) },
+        scanDecimalPrefixWith(units, classify), Option.some<DecimalTokenPrefix>(prefix), found,
+        decimalPrefixScanRestAtOffset(units, classify, scanDecimalPrefixWith(units, classify),
+            scanDecimalPrefixWithSound(units, classify))))
+}
+
+private theorem scanAsciiDecimalPrefixDigit(first: Char, following: List<Char>, digit: DecimalDigit,
+    read: charDecimalDigit(first) == Option.some<DecimalDigit>(digit)):
+    scanAsciiDecimalPrefix(List.cons<Char>(first, following)) == extendDecimalPrefix(digit, following, scanAsciiDecimalPrefix(following)) by proof {
+    @rewrite(read) @exact(refl)
+}
+
+private theorem scanAsciiDecimalPrefixOther(first: Char, following: List<Char>, read: charDecimalDigit(first) == Option.none<DecimalDigit>):
+    scanAsciiDecimalPrefix(List.cons<Char>(first, following)) == Option.none<DecimalTokenPrefix> by proof {
+    @rewrite(read) @exact(refl)
+}
+
+private theorem scanAsciiDecimalPrefixWithTail(first: Char, following: List<Char>, digit: DecimalDigit,
+    read: charDecimalDigit(first) == Option.some<DecimalDigit>(digit), tailResult: Option<DecimalTokenPrefix>,
+    scanned: scanAsciiDecimalPrefix(following) == tailResult):
+    scanAsciiDecimalPrefix(List.cons<Char>(first, following)) == extendDecimalPrefix(digit, following, tailResult) by proof {
+    @exact(eqTrans(scanAsciiDecimalPrefix(List.cons<Char>(first, following)),
+        extendDecimalPrefix(digit, following, scanAsciiDecimalPrefix(following)), extendDecimalPrefix(digit, following, tailResult),
+        scanAsciiDecimalPrefixDigit(first, following, digit, read),
+        congrArg({ result: Option<DecimalTokenPrefix> -> extendDecimalPrefix(digit, following, result) },
+            scanAsciiDecimalPrefix(following), tailResult, scanned)))
+}
+
+public theorem scanAsciiDecimalPrefixNoneSound(units: List<Char>):
+    scanAsciiDecimalPrefix(units) == Option.none<DecimalTokenPrefix> -> asciiDecimalBoundary(units) by proof {
+    when (units) {
+        case List.nil => { @intro(miss) @exact(True.intro) }
+        case List.cons(first, following) => {
+            @have(verify, (choice: Option<DecimalDigit>) -> charDecimalDigit(first) == choice ->
+                scanAsciiDecimalPrefix(List.cons<Char>(first, following)) == Option.none<DecimalTokenPrefix> ->
+                asciiDecimalBoundary(List.cons<Char>(first, following))) {
+                @intro(choice) when (choice) {
+                    case Option.none => { @intro(read) @intro(miss) @exact(charDecimalDigitRejected(first, read)) }
+                    case Option.some(digit) => {
+                        @intro(read) @intro(miss)
+                        @have(contradict, (tailResult: Option<DecimalTokenPrefix>) -> scanAsciiDecimalPrefix(following) == tailResult -> False) {
+                            @intro(tailResult) when (tailResult) {
+                                case Option.none => {
+                                    @intro(scanned)
+                                    @have(impossible, Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(digit, List.nil<DecimalDigit>, following)) == Option.none<DecimalTokenPrefix>) {
+                                        @exact(eqTrans(extendDecimalPrefix(digit, following, Option.none<DecimalTokenPrefix>),
+                                            scanAsciiDecimalPrefix(List.cons<Char>(first, following)), Option.none<DecimalTokenPrefix>,
+                                            eqSym(scanAsciiDecimalPrefix(List.cons<Char>(first, following)),
+                                                extendDecimalPrefix(digit, following, Option.none<DecimalTokenPrefix>),
+                                                scanAsciiDecimalPrefixWithTail(first, following, digit, read, Option.none<DecimalTokenPrefix>, scanned)), miss))
+                                    }
+                                    when (impossible) {}
+                                }
+                                case Option.some(prefix) => {
+                                    @intro(scanned)
+                                    @have(impossible, Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(digit, decimalTokenPrefixDigits(prefix), decimalTokenPrefixRest(prefix))) == Option.none<DecimalTokenPrefix>) {
+                                        @exact(eqTrans(extendDecimalPrefix(digit, following, Option.some<DecimalTokenPrefix>(prefix)),
+                                            scanAsciiDecimalPrefix(List.cons<Char>(first, following)), Option.none<DecimalTokenPrefix>,
+                                            eqSym(scanAsciiDecimalPrefix(List.cons<Char>(first, following)),
+                                                extendDecimalPrefix(digit, following, Option.some<DecimalTokenPrefix>(prefix)),
+                                                scanAsciiDecimalPrefixWithTail(first, following, digit, read, Option.some<DecimalTokenPrefix>(prefix), scanned)), miss))
+                                    }
+                                    when (impossible) {}
+                                }
+                            }
+                        }
+                        when (contradict(scanAsciiDecimalPrefix(following), eqRefl(scanAsciiDecimalPrefix(following)))) {}
+                    }
+                }
+            }
+            @exact(verify(charDecimalDigit(first), eqRefl(charDecimalDigit(first))))
+        }
+    }
+}
+
+public theorem scanAsciiDecimalPrefixNoneComplete(units: List<Char>):
+    asciiDecimalBoundary(units) -> scanAsciiDecimalPrefix(units) == Option.none<DecimalTokenPrefix> by proof {
+    when (units) {
+        case List.nil => { @intro(boundary) @exact(refl) }
+        case List.cons(first, following) => {
+            @have(decide, (choice: Option<DecimalDigit>) -> charDecimalDigit(first) == choice ->
+                asciiDecimalBoundary(List.cons<Char>(first, following)) ->
+                scanAsciiDecimalPrefix(List.cons<Char>(first, following)) == Option.none<DecimalTokenPrefix>) {
+                @intro(choice) when (choice) {
+                    case Option.none => { @intro(read) @intro(boundary) @exact(scanAsciiDecimalPrefixOther(first, following, read)) }
+                    case Option.some(digit) => {
+                        @intro(read) @intro(boundary)
+                        @have(impossible, False) { @exact(boundary(digit, charDecimalDigitSound(first, digit, read))) }
+                        when (impossible) {}
+                    }
+                }
+            }
+            @exact(decide(charDecimalDigit(first), eqRefl(charDecimalDigit(first))))
+        }
+    }
+}
+
+public theorem scanAsciiDecimalPrefixSomeSound(units: List<Char>):
+    (prefix: DecimalTokenPrefix) -> scanAsciiDecimalPrefix(units) == Option.some<DecimalTokenPrefix>(prefix) ->
+    And<units == listAppend(List.map(decimalTokenPrefixDigits(prefix), decimalDigitChar), decimalTokenPrefixRest(prefix)),
+        asciiDecimalBoundary(decimalTokenPrefixRest(prefix))> by proof {
+    @induct(units) {
+        case List.nil => { @intro(prefix) @intro(impossible) when (impossible) {} }
+        case List.cons(first, following) with ih => {
+            @have(verify, (choice: Option<DecimalDigit>) -> charDecimalDigit(first) == choice ->
+                (tailResult: Option<DecimalTokenPrefix>) -> scanAsciiDecimalPrefix(following) == tailResult ->
+                (prefix: DecimalTokenPrefix) -> scanAsciiDecimalPrefix(List.cons<Char>(first, following)) == Option.some<DecimalTokenPrefix>(prefix) ->
+                And<List.cons<Char>(first, following) == listAppend(List.map(decimalTokenPrefixDigits(prefix), decimalDigitChar), decimalTokenPrefixRest(prefix)),
+                    asciiDecimalBoundary(decimalTokenPrefixRest(prefix))>) {
+                @intro(choice) when (choice) {
+                    case Option.none => {
+                        @intro(read) @intro(tailResult) @intro(scanned) @intro(prefix) @intro(found)
+                        @have(impossible, Option.none<DecimalTokenPrefix> == Option.some<DecimalTokenPrefix>(prefix)) {
+                            @rewriteBack(scanAsciiDecimalPrefixOther(first, following, read)) @exact(found)
+                        }
+                        when (impossible) {}
+                    }
+                    case Option.some(digit) => {
+                        @intro(read) @intro(tailResult) when (tailResult) {
+                            case Option.none => {
+                                @intro(scanned) @intro(prefix) @intro(found)
+                                @have(result, Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(digit, List.nil<DecimalDigit>, following)) ==
+                                    Option.some<DecimalTokenPrefix>(prefix)) {
+                                    @exact(eqTrans(extendDecimalPrefix(digit, following, Option.none<DecimalTokenPrefix>),
+                                        scanAsciiDecimalPrefix(List.cons<Char>(first, following)), Option.some<DecimalTokenPrefix>(prefix),
+                                        eqSym(scanAsciiDecimalPrefix(List.cons<Char>(first, following)),
+                                            extendDecimalPrefix(digit, following, Option.none<DecimalTokenPrefix>),
+                                            scanAsciiDecimalPrefixWithTail(first, following, digit, read, Option.none<DecimalTokenPrefix>, scanned)), found))
+                                }
+                                @rewriteBack(optionSomeInjective(DecimalTokenPrefix(digit, List.nil<DecimalDigit>, following), prefix, result))
+                                @have(split, List.cons<Char>(first, following) == List.cons<Char>(decimalDigitChar(digit), following)) {
+                                    @exact(congrArg<Char, List<Char>>({ head: Char -> List.cons<Char>(head, following) },
+                                        first, decimalDigitChar(digit), charDecimalDigitSound(first, digit, read)))
+                                }
+                                @exact(And(split, scanAsciiDecimalPrefixNoneSound(following, scanned)))
+                            }
+                            case Option.some(tailPrefix) => {
+                                @intro(scanned) @intro(prefix) @intro(found)
+                                @have(result, Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(digit, decimalTokenPrefixDigits(tailPrefix), decimalTokenPrefixRest(tailPrefix))) ==
+                                    Option.some<DecimalTokenPrefix>(prefix)) {
+                                    @exact(eqTrans(extendDecimalPrefix(digit, following, Option.some<DecimalTokenPrefix>(tailPrefix)),
+                                        scanAsciiDecimalPrefix(List.cons<Char>(first, following)), Option.some<DecimalTokenPrefix>(prefix),
+                                        eqSym(scanAsciiDecimalPrefix(List.cons<Char>(first, following)),
+                                            extendDecimalPrefix(digit, following, Option.some<DecimalTokenPrefix>(tailPrefix)),
+                                            scanAsciiDecimalPrefixWithTail(first, following, digit, read, Option.some<DecimalTokenPrefix>(tailPrefix), scanned)), found))
+                                }
+                                @rewriteBack(optionSomeInjective(DecimalTokenPrefix(digit, decimalTokenPrefixDigits(tailPrefix), decimalTokenPrefixRest(tailPrefix)), prefix, result))
+                                @destruct(ih(tailPrefix, scanned), And(split, boundary))
+                                @rewrite(charDecimalDigitSound(first, digit, read))
+                                @rewrite(split)
+                                @exact(And(eqRefl(List.cons<Char>(decimalDigitChar(digit),
+                                    listAppend(List.map(decimalTokenPrefixDigits(tailPrefix), decimalDigitChar), decimalTokenPrefixRest(tailPrefix)))), boundary))
+                            }
+                        }
+                    }
+                }
+            }
+            @exact(verify(charDecimalDigit(first), eqRefl(charDecimalDigit(first)), scanAsciiDecimalPrefix(following), eqRefl(scanAsciiDecimalPrefix(following))))
+        }
+    }
+}
+
+public theorem scanAsciiDecimalPrefixSomeComplete(first: DecimalDigit, following: List<DecimalDigit>):
+    (rest: List<Char>) -> asciiDecimalBoundary(rest) ->
+    scanAsciiDecimalPrefix(listAppend(List.map(List.cons<DecimalDigit>(first, following), decimalDigitChar), rest)) ==
+        Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(first, following, rest)) by proof {
+    @have(verify, (digits: List<DecimalDigit>) -> (head: DecimalDigit) -> (rest: List<Char>) -> asciiDecimalBoundary(rest) ->
+        scanAsciiDecimalPrefix(listAppend(List.map(List.cons<DecimalDigit>(head, digits), decimalDigitChar), rest)) ==
+            Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(head, digits, rest))) {
+        @intro(digits)
+        @induct(digits) {
+            case List.nil => {
+                @intro(head) @intro(rest) @intro(boundary)
+                @rewrite(scanAsciiDecimalPrefixDigit(decimalDigitChar(head), rest, head, charDecimalDigitEncoded(head)))
+                @rewrite(scanAsciiDecimalPrefixNoneComplete(rest, boundary))
+                @exact(refl)
+            }
+            case List.cons(digit, tail) with ih => {
+                @intro(head) @intro(rest) @intro(boundary)
+                @rewrite(scanAsciiDecimalPrefixDigit(decimalDigitChar(head), listAppend(List.map(List.cons<DecimalDigit>(digit, tail), decimalDigitChar), rest),
+                    head, charDecimalDigitEncoded(head)))
+                @rewrite(ih(digit, rest, boundary))
+                @exact(refl)
+            }
+        }
+    }
+    @exact(verify(following, first))
+}
+
+public fun asciiDecimalLookahead(rest: List<Char>): List<Char> = when (rest) {
+    case List.nil => List.nil<Char>
+    case List.cons(first, following) => List.cons<Char>(first, List.nil<Char>)
+}
+
+private theorem asciiDecimalLookaheadBoundary(rest: List<Char>):
+    asciiDecimalBoundary(rest) -> asciiDecimalBoundary(asciiDecimalLookahead(rest)) by proof {
+    when (rest) {
+        case List.nil => { @intro(boundary) @exact(boundary) }
+        case List.cons(first, following) => { @intro(boundary) @exact(boundary) }
+    }
+}
+
+public theorem scanAsciiDecimalPrefixLookahead(first: DecimalDigit, following: List<DecimalDigit>, rest: List<Char>,
+    boundary: asciiDecimalBoundary(rest)):
+    scanAsciiDecimalPrefix(listAppend(List.map(List.cons<DecimalDigit>(first, following), decimalDigitChar), asciiDecimalLookahead(rest))) ==
+        Option.some<DecimalTokenPrefix>(DecimalTokenPrefix(first, following, asciiDecimalLookahead(rest))) by proof {
+    @exact(scanAsciiDecimalPrefixSomeComplete(first, following)(asciiDecimalLookahead(rest), asciiDecimalLookaheadBoundary(rest, boundary)))
+}

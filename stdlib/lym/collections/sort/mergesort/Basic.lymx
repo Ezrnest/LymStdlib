@@ -1,0 +1,292 @@
+package lym.collections.sort.mergesort
+
+import lym.collections.*
+import lym.collections.listSize
+import lym.collections.sort.*
+import lym.collections.sort.merge.*
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.order.natLe
+import lym.math.nat.recursion.natStrongRecRelated
+import lym.core.Nat.Succ
+
+universe u, v, w
+
+public type MergeSorted(A: Type u, input: List<A>, relation: A -> A -> Prop) =
+    Subtype<List<A>, { output: List<A> -> And<listSorted(output, relation), ListPerm<A, input, output>> }>
+
+private theorem mergeSortCombinePerm<A: Type u>(input: List<A>, left: List<A>, right: List<A>,
+    sortedLeft: List<A>, sortedRight: List<A>, before: A -> A -> Bool,
+    split: listAppend(left, right) == input, leftPerm: ListPerm<A, left, sortedLeft>, rightPerm: ListPerm<A, right, sortedRight>):
+    ListPerm<A, input, listMerge(sortedLeft, sortedRight, before)> by proof {
+    @rewriteBack(split)
+    @exact(ListPerm.trans.{u}<A>(listAppend(left, right), listAppend(sortedLeft, sortedRight), listMerge(sortedLeft, sortedRight, before),
+        listPermAppend(left, sortedLeft, leftPerm, right, sortedRight, rightPerm), listMergePerm(sortedLeft, before, sortedRight)))
+}
+
+private fun <A: Type u> mergeSortCombine(input: List<A>, left: List<A>, right: List<A>, before: A -> A -> Bool,
+    relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a),
+    split: listAppend(left, right) == input, leftResult: MergeSorted<A, left, relation>,
+    rightResult: MergeSorted<A, right, relation>): MergeSorted<A, input, relation> #transparent = when (leftResult) {
+    case Subtype(sortedLeft, leftProof) => when (rightResult) {
+        case Subtype(sortedRight, rightProof) => Subtype<List<A>,
+            { output: List<A> -> And<listSorted(output, relation), ListPerm<A, input, output>> }>(
+            listMerge(sortedLeft, sortedRight, before), And(
+                listMergeSorted(sortedLeft, before, relation, transitive, compareTrue, compareFalse, sortedRight,
+                    andLeft(listSorted(sortedLeft, relation), ListPerm<A, left, sortedLeft>, leftProof),
+                    andLeft(listSorted(sortedRight, relation), ListPerm<A, right, sortedRight>, rightProof)),
+                mergeSortCombinePerm(input, left, right, sortedLeft, sortedRight, before, split,
+                    andRight(listSorted(sortedLeft, relation), ListPerm<A, left, sortedLeft>, leftProof),
+                    andRight(listSorted(sortedRight, relation), ListPerm<A, right, sortedRight>, rightProof))))
+    }
+}
+
+private inductive class MergeSplit<A: Type u, input: List<A>>(left: List<A>, right: List<A>,
+    joined: listAppend(left, right) == input,
+    leftSmaller: natLe(Succ(listSize(left)), listSize(input)),
+    rightSmaller: natLe(Succ(listSize(right)), listSize(input))): Type u
+
+private fun <A: Type u> prepareMergeSplit(head: A, next: A, tail: List<A>):
+    MergeSplit<A, List.cons<A>(head, List.cons<A>(next, tail))> #transparent {
+    val items = List.cons<A>(head, List.cons<A>(next, tail))
+    val halves = listSplitMiddle(items)
+    val left = Pair.first(halves)
+    val right = Pair.second(halves)
+    return MergeSplit<A, items>(left, right, listSplitMiddleAppend(items),
+        listSplitMiddleLeftSmaller(head, next, tail), listSplitMiddleRightSmaller(head, next, tail))
+}
+
+private type MergeAt(A: Type u, Result: List<A> -> Sort v, n: Nat) =
+    (input: List<A>) -> listSize(input) == n -> Result(input)
+
+private type MergeHypothesis(A: Type u, Result: List<A> -> Sort v, n: Nat) =
+    (m: Nat) -> natLe(Succ(m), n) -> MergeAt<A, Result, m>
+
+private type Combine(A: Type u, Result: List<A> -> Sort v) =
+    (input: List<A>) -> (left: List<A>) -> (right: List<A>) -> listAppend(left, right) == input ->
+        Result(left) -> Result(right) -> Result(input)
+
+private type MergeChild(A: Type u, Result: List<A> -> Sort v, input: List<A>) =
+    (child: List<A>) -> natLe(Succ(listSize(child)), listSize(input)) -> Result(child)
+
+private fun <A: Type u, Result: List<A> -> Sort v> mergeAtSplit(combine: Combine<A, Result>,
+    input: List<A>, split: MergeSplit<A, input>, recurse: MergeChild<A, Result, input>): Result(input) #transparent = when (split) {
+    case MergeSplit(left, right, joined, leftSmaller, rightSmaller) => {
+        val sortedLeft = recurse(left, leftSmaller)
+        val sortedRight = recurse(right, rightSmaller)
+        return combine(input, left, right, joined, sortedLeft, sortedRight)
+    }
+}
+
+private fun <A: Type u, Result: List<A> -> Sort v> mergeDecision(empty: Result(List.nil<A>),
+    singleton: (head: A) -> Result(List.cons<A>(head, List.nil<A>)), combine: Combine<A, Result>,
+    input: List<A>, recurse: MergeChild<A, Result, input>): Result(input) #transparent = when (input) {
+    case List.nil => empty
+    case List.cons(head, rest) => when (rest) {
+        case List.nil => singleton(head)
+        case List.cons(next, tail) => {
+            val items = List.cons<A>(head, List.cons<A>(next, tail))
+            mergeAtSplit<A, Result>(combine, items, prepareMergeSplit(head, next, tail), recurse)
+        }
+    }
+}
+
+private fun <A: Type u, Result: List<A> -> Sort v, empty: Result(List.nil<A>),
+    singleton: (head: A) -> Result(List.cons<A>(head, List.nil<A>)), combine: Combine<A, Result>>
+    mergeMeasured(input: List<A>): Result(input) #transparent #decreases { listSize(input) } =
+    mergeDecision<A, Result>(empty, singleton, combine, input,
+        { child: List<A>, strict: natLe(Succ(listSize(child)), listSize(input)) ->
+            mergeMeasured<A, Result, empty, singleton, combine>(child) })
+
+// The relational proof views the same recursion step at an arbitrary bound.
+private theorem mergeDecrease<A: Type u>(input: List<A>, child: List<A>, n: Nat,
+    measured: listSize(input) == n, smaller: natLe(Succ(listSize(child)), listSize(input))):
+    natLe(Succ(listSize(child)), n) by proof {
+    @rewriteBack(measured)
+    @exact(smaller)
+}
+
+private fun <A: Type u, Result: List<A> -> Sort v> mergeChildAt(n: Nat,
+    recurse: (m: Nat) -> natLe(Succ(m), n) -> MergeAt<A, Result, m>,
+    input: List<A>, measured: listSize(input) == n): MergeChild<A, Result, input> =
+    { child: List<A>, strict: natLe(Succ(listSize(child)), listSize(input)) ->
+        recurse(listSize(child), mergeDecrease(input, child, n, measured, strict))(child, eqRefl(listSize(child))) }
+
+private fun <A: Type u, Result: List<A> -> Sort v> mergeStep(empty: Result(List.nil<A>),
+    singleton: (head: A) -> Result(List.cons<A>(head, List.nil<A>)), combine: Combine<A, Result>):
+    (n: Nat) -> MergeHypothesis<A, Result, n> -> MergeAt<A, Result, n> =
+    { n: Nat, recurse: MergeHypothesis<A, Result, n>,
+      input: List<A>, measured: listSize(input) == n ->
+        mergeDecision<A, Result>(empty, singleton, combine, input, mergeChildAt<A, Result>(n, recurse, input, measured)) }
+
+private type ResultsRelated(A: Type u, R: List<A> -> Sort v, S: List<A> -> Sort w,
+    related: (input: List<A>) -> R(input) -> S(input) -> Prop, n: Nat,
+    first: MergeAt<A, R, n>, second: MergeAt<A, S, n>) =
+    (input: List<A>) -> (measured: listSize(input) == n) -> related(input, first(input, measured), second(input, measured))
+
+private type CombinesRelated(A: Type u, R: List<A> -> Sort v, S: List<A> -> Sort w,
+    related: (input: List<A>) -> R(input) -> S(input) -> Prop, first: Combine<A, R>, second: Combine<A, S>) =
+    (input: List<A>) -> (left: List<A>) -> (right: List<A>) -> (joined: listAppend(left, right) == input) ->
+    (l1: R(left)) -> (r1: R(right)) -> (l2: S(left)) -> (r2: S(right)) ->
+    related(left, l1, l2) -> related(right, r1, r2) ->
+    related(input, first(input, left, right, joined, l1, r1), second(input, left, right, joined, l2, r2))
+
+private theorem mergeAtSplitRelated<A: Type u, R: List<A> -> Sort v, S: List<A> -> Sort w>(
+    related: (input: List<A>) -> R(input) -> S(input) -> Prop,
+    combineFirst: Combine<A, R>, combineSecond: Combine<A, S>,
+    combineRelated: CombinesRelated<A, R, S, related, combineFirst, combineSecond>, n: Nat,
+    first: (m: Nat) -> natLe(Succ(m), n) -> MergeAt<A, R, m>,
+    second: (m: Nat) -> natLe(Succ(m), n) -> MergeAt<A, S, m>,
+    same: (m: Nat) -> (decreased: natLe(Succ(m), n)) ->
+        ResultsRelated<A, R, S, related, m, first(m, decreased), second(m, decreased)>,
+    input: List<A>, split: MergeSplit<A, input>, measured: listSize(input) == n):
+    related(input, mergeAtSplit<A, R>(combineFirst, input, split, mergeChildAt<A, R>(n, first, input, measured)),
+        mergeAtSplit<A, S>(combineSecond, input, split, mergeChildAt<A, S>(n, second, input, measured))) by proof {
+    when (split) {
+        case MergeSplit(left, right, joined, leftSmaller, rightSmaller) => {
+            @exact(combineRelated(input, left, right, joined,
+                mergeChildAt<A, R>(n, first, input, measured)(left, leftSmaller),
+                mergeChildAt<A, R>(n, first, input, measured)(right, rightSmaller),
+                mergeChildAt<A, S>(n, second, input, measured)(left, leftSmaller),
+                mergeChildAt<A, S>(n, second, input, measured)(right, rightSmaller),
+                same(listSize(left), mergeDecrease(input, left, n, measured, leftSmaller))(left, eqRefl(listSize(left))),
+                same(listSize(right), mergeDecrease(input, right, n, measured, rightSmaller))(right, eqRefl(listSize(right)))))
+        }
+    }
+}
+
+private theorem mergeStepRelated<A: Type u, R: List<A> -> Sort v, S: List<A> -> Sort w>(
+    related: (input: List<A>) -> R(input) -> S(input) -> Prop,
+    emptyFirst: R(List.nil<A>), emptySecond: S(List.nil<A>),
+    singleFirst: (head: A) -> R(List.cons<A>(head, List.nil<A>)),
+    singleSecond: (head: A) -> S(List.cons<A>(head, List.nil<A>)),
+    combineFirst: Combine<A, R>, combineSecond: Combine<A, S>,
+    emptyRelated: related(List.nil<A>, emptyFirst, emptySecond),
+    singleRelated: (head: A) -> related(List.cons<A>(head, List.nil<A>), singleFirst(head), singleSecond(head)),
+    combineRelated: CombinesRelated<A, R, S, related, combineFirst, combineSecond>, n: Nat,
+    first: (m: Nat) -> natLe(Succ(m), n) -> MergeAt<A, R, m>,
+    second: (m: Nat) -> natLe(Succ(m), n) -> MergeAt<A, S, m>,
+    same: (m: Nat) -> (decreased: natLe(Succ(m), n)) ->
+        ResultsRelated<A, R, S, related, m, first(m, decreased), second(m, decreased)>):
+    ResultsRelated<A, R, S, related, n,
+        mergeStep<A, R>(emptyFirst, singleFirst, combineFirst)(n, first),
+        mergeStep<A, S>(emptySecond, singleSecond, combineSecond)(n, second)> by proof {
+    @intro(input)
+    when (input) {
+        case List.nil => { @intro(measured) @exact(emptyRelated) }
+        case List.cons(head, rest) => when (rest) {
+            case List.nil => { @intro(measured) @exact(singleRelated(head)) }
+            case List.cons(next, tail) => {
+                @intro(measured)
+                @exact(mergeAtSplitRelated<A, R, S>(related, combineFirst, combineSecond, combineRelated,
+                    n, first, second, same, List.cons<A>(head, List.cons<A>(next, tail)),
+                    prepareMergeSplit(head, next, tail), measured))
+            }
+        }
+    }
+}
+
+private fun <A: Type u> mergeSortEmpty(relation: A -> A -> Prop): MergeSorted<A, List.nil<A>, relation> #transparent =
+    Subtype<List<A>, { output: List<A> -> And<listSorted(output, relation), ListPerm<A, List.nil<A>, output>> }>(
+        List.nil<A>, And(True.intro, ListPerm.nil<A>))
+
+private fun <A: Type u> mergeSortSingleton(relation: A -> A -> Prop, head: A):
+    MergeSorted<A, List.cons<A>(head, List.nil<A>), relation> #transparent =
+    Subtype<List<A>,
+        { output: List<A> -> And<listSorted(output, relation), ListPerm<A, List.cons<A>(head, List.nil<A>), output>> }>(
+        List.cons<A>(head, List.nil<A>), And(And(True.intro, True.intro), listPermRefl(List.cons<A>(head, List.nil<A>))))
+
+private fun <A: Type u> mergeSortCombiner(before: A -> A -> Bool, relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)):
+    Combine<A, { items: List<A> -> MergeSorted<A, items, relation> }> #transparent =
+    { input: List<A>, left: List<A>, right: List<A>, split: listAppend(left, right) == input,
+      leftResult: MergeSorted<A, left, relation>, rightResult: MergeSorted<A, right, relation> ->
+        mergeSortCombine(input, left, right, before, relation, transitive, compareTrue, compareFalse,
+            split, leftResult, rightResult) }
+
+public fun <A: Type u> listMergeSort(input: List<A>, before: A -> A -> Bool, relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)): MergeSorted<A, input, relation> #transparent =
+    mergeMeasured<A, { items: List<A> -> MergeSorted<A, items, relation> },
+        mergeSortEmpty(relation), mergeSortSingleton(relation),
+        mergeSortCombiner(before, relation, transitive, compareTrue, compareFalse)>(input)
+
+private fun <A: Type u> singletonValues(head: A): List<A> = [head]
+
+private fun <A: Type u> mergeValuesCombiner(before: A -> A -> Bool): Combine<A, { items: List<A> -> List<A> }> =
+    { input: List<A>, left: List<A>, right: List<A>, split: listAppend(left, right) == input,
+      leftResult: List<A>, rightResult: List<A> -> listMerge(leftResult, rightResult, before) }
+
+// The plain result stores only values. The measure still justifies both recursive calls.
+public fun <A: Type u> listMergeSortValues(input: List<A>, before: A -> A -> Bool): List<A> =
+    mergeMeasured<A, { items: List<A> -> List<A> }, List.nil<A>, singletonValues<A>, mergeValuesCombiner(before)>(input)
+
+private theorem mergeChildrenRelated<A: Type u>(input: List<A>, left: List<A>, right: List<A>, before: A -> A -> Bool,
+    relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a),
+    split: listAppend(left, right) == input,
+    checkedLeft: MergeSorted<A, left, relation>, checkedRight: MergeSorted<A, right, relation>,
+    plainLeft: List<A>, plainRight: List<A>):
+    Subtype.value(checkedLeft) == plainLeft -> Subtype.value(checkedRight) == plainRight ->
+    Subtype.value(mergeSortCombine(input, left, right, before, relation, transitive, compareTrue, compareFalse,
+        split, checkedLeft, checkedRight)) == listMerge(plainLeft, plainRight, before) by proof {
+    when (checkedLeft) {
+        case Subtype(sortedLeft, leftProof) => when (checkedRight) {
+            case Subtype(sortedRight, rightProof) => {
+                @intro(leftSame) @intro(rightSame)
+                @rewriteBack(leftSame)
+                @rewriteBack(rightSame)
+                @exact(refl)
+            }
+        }
+    }
+}
+
+public theorem listMergeSortValuesSame<A: Type u>(input: List<A>, before: A -> A -> Bool, relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)):
+    Subtype.value(listMergeSort(input, before, relation, transitive, compareTrue, compareFalse)) ==
+    listMergeSortValues(input, before) by proof {
+    @exact(natStrongRecRelated<
+        { n: Nat -> MergeAt<A, { items: List<A> -> MergeSorted<A, items, relation> }, n> },
+        { n: Nat -> MergeAt<A, { items: List<A> -> List<A> }, n> }>(
+        { n: Nat, checked: MergeAt<A, { items: List<A> -> MergeSorted<A, items, relation> }, n>,
+          plain: MergeAt<A, { items: List<A> -> List<A> }, n> ->
+            ResultsRelated<A, { items: List<A> -> MergeSorted<A, items, relation> }, { items: List<A> -> List<A> },
+                { items: List<A>, checkedResult: MergeSorted<A, items, relation>, plainResult: List<A> ->
+                    Subtype.value(checkedResult) == plainResult }, n, checked, plain> },
+        mergeStep<A, { items: List<A> -> MergeSorted<A, items, relation> }>(
+            mergeSortEmpty(relation), mergeSortSingleton(relation),
+            mergeSortCombiner(before, relation, transitive, compareTrue, compareFalse)),
+        mergeStep<A, { items: List<A> -> List<A> }>(List.nil<A>, singletonValues<A>, mergeValuesCombiner(before)),
+        mergeStepRelated<A, { items: List<A> -> MergeSorted<A, items, relation> }, { items: List<A> -> List<A> }>(
+            { items: List<A>, checkedResult: MergeSorted<A, items, relation>, plainResult: List<A> ->
+                Subtype.value(checkedResult) == plainResult },
+            mergeSortEmpty(relation), List.nil<A>, mergeSortSingleton(relation), singletonValues<A>,
+            mergeSortCombiner(before, relation, transitive, compareTrue, compareFalse), mergeValuesCombiner(before),
+            eqRefl(List.nil<A>), { head: A -> eqRefl(singletonValues(head)) },
+            { items: List<A>, left: List<A>, right: List<A>, joined: listAppend(left, right) == items,
+              checkedLeft: MergeSorted<A, left, relation>, checkedRight: MergeSorted<A, right, relation>,
+              plainLeft: List<A>, plainRight: List<A> ->
+                mergeChildrenRelated(items, left, right, before, relation, transitive, compareTrue, compareFalse,
+                    joined, checkedLeft, checkedRight, plainLeft, plainRight) }), listSize(input))(
+        input, eqRefl(listSize(input))))
+}
+
+public theorem listMergeSortValuesCorrect<A: Type u>(input: List<A>, before: A -> A -> Bool, relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)):
+    And<listSorted(listMergeSortValues(input, before), relation), ListPerm<A, input, listMergeSortValues(input, before)>> by proof {
+    @rewriteBack(listMergeSortValuesSame(input, before, relation, transitive, compareTrue, compareFalse))
+    @exact(Subtype.property(listMergeSort(input, before, relation, transitive, compareTrue, compareFalse)))
+}

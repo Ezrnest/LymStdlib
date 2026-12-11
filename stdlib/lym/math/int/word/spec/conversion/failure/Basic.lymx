@@ -1,0 +1,349 @@
+package lym.math.int.word.spec.conversion.failure
+
+import lym.math.int.difference.*
+import lym.collections.vector.*
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.carry.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordNarrowDoubleSuccessor(value: Nat):
+    plus(Succ(value), Succ(value)) == Succ(Succ(plus(value, value))) by proof {
+    @rewrite(plusSuccRight(value, value))
+    @exact(refl)
+}
+
+private theorem wordNarrowAboveShift(bit: Bool, unsigned: Nat, target: Nat): natLe(target, unsigned) ->
+    natLe(plus(target, target), plus(wordBitValue(bit), plus(unsigned, unsigned))) by proof {
+    @intro(bound)
+    @have(doubled, natLe(plus(target, target), plus(unsigned, unsigned))) {
+        @exact(wordNatLeAdd(target, unsigned, target, unsigned, bound, bound))
+    }
+    when (bit) {
+        case false => @exact(doubled)
+        case true => @exact(natLeTransitive(plus(target, target), plus(unsigned, unsigned),
+            Succ(plus(unsigned, unsigned)), doubled, wordNatStep(plus(unsigned, unsigned))))
+    }
+}
+
+private theorem wordNarrowBelowShift(bit: Bool, unsigned: Nat, target: Nat, capacity: Nat):
+    natLe(plus(Succ(target), unsigned), capacity) ->
+    natLe(plus(Succ(plus(target, target)), plus(wordBitValue(bit), plus(unsigned, unsigned))),
+        plus(capacity, capacity)) by proof {
+    @intro(bound)
+    @have(doubled, natLe(Succ(Succ(plus(plus(target, target), plus(unsigned, unsigned)))), plus(capacity, capacity))) {
+        @rewrite(wordRegroup(target, target, unsigned, unsigned))
+        @exact(subst({ lower: Nat -> natLe(lower, plus(capacity, capacity)) },
+            plus(Succ(plus(target, unsigned)), Succ(plus(target, unsigned))), Succ(Succ(plus(plus(target, unsigned), plus(target, unsigned)))),
+            wordNarrowDoubleSuccessor(plus(target, unsigned)),
+            wordNatLeAdd(plus(Succ(target), unsigned), capacity, plus(Succ(target), unsigned), capacity, bound, bound)))
+    }
+    when (bit) {
+        case false => @exact(wordNatDropSucc(Succ(plus(plus(target, target), plus(unsigned, unsigned))),
+            plus(capacity, capacity), doubled))
+        case true => {
+            @have(prepend, plus(Succ(plus(target, target)), Succ(plus(unsigned, unsigned))) ==
+                Succ(Succ(plus(plus(target, target), plus(unsigned, unsigned))))) {
+                @rewrite(plusSuccRight(plus(target, target), plus(unsigned, unsigned)))
+                @exact(refl)
+            }
+            @exact(subst({ lower: Nat -> natLe(lower, plus(capacity, capacity)) },
+                Succ(Succ(plus(plus(target, target), plus(unsigned, unsigned)))),
+                plus(Succ(plus(target, target)), Succ(plus(unsigned, unsigned))),
+                eqSym(plus(Succ(plus(target, target)), Succ(plus(unsigned, unsigned))),
+                    Succ(Succ(plus(plus(target, target), plus(unsigned, unsigned)))), prepend), doubled))
+        }
+    }
+}
+
+// A negative word represents unsigned - capacity. Its failure bound is strict
+// because -target is still representable.
+private fun wordNarrowFailureBound(sign: Bool, error: WordRangeFailure, unsigned: Nat, target: Nat, capacity: Nat): Prop =
+    when (error) {
+        case WordRangeFailure.above => if (sign) False else natLe(target, unsigned)
+        case WordRangeFailure.below => if (sign) natLe(plus(Succ(target), unsigned), capacity) else False
+    }
+
+private theorem wordNarrowFailureShift(sign: Bool, error: WordRangeFailure, bit: Bool, unsigned: Nat, target: Nat, capacity: Nat):
+    wordNarrowFailureBound(sign, error, unsigned, target, capacity) ->
+    wordNarrowFailureBound(sign, error, plus(wordBitValue(bit), plus(unsigned, unsigned)),
+        plus(target, target), plus(capacity, capacity)) by proof {
+    when (error) {
+        case WordRangeFailure.above => when (sign) {
+            case false => @exact(wordNarrowAboveShift(bit, unsigned, target))
+            case true => { @intro(impossible) @exact(impossible) }
+        }
+        case WordRangeFailure.below => when (sign) {
+            case false => { @intro(impossible) @exact(impossible) }
+            case true => @exact(wordNarrowBelowShift(bit, unsigned, target, capacity))
+        }
+    }
+}
+
+private theorem wordNarrowZeroMatching(sign: Bool, error: WordRangeFailure, unsigned: Nat, capacity: Nat):
+    wordNarrowFailureBound(sign, error, unsigned, Succ(Zero), capacity) ->
+    wordNarrowFailureBound(sign, error, plus(wordBitValue(sign), plus(unsigned, unsigned)), Succ(Zero),
+        plus(capacity, capacity)) by proof {
+    when (error) {
+        case WordRangeFailure.above => when (sign) {
+            case false => {
+                @intro(bound)
+                @exact(wordNatDropSucc(Succ(Zero), plus(unsigned, unsigned), wordNarrowAboveShift(false, unsigned, Succ(Zero), bound)))
+            }
+            case true => { @intro(impossible) @exact(impossible) }
+        }
+        case WordRangeFailure.below => when (sign) {
+            case false => { @intro(impossible) @exact(impossible) }
+            case true => {
+                @intro(bound)
+                @exact(wordNatDropSucc(plus(Succ(Succ(Zero)), Succ(plus(unsigned, unsigned))), plus(capacity, capacity),
+                    wordNarrowBelowShift(true, unsigned, Succ(Zero), capacity, bound)))
+            }
+        }
+    }
+}
+
+private theorem wordNarrowZeroMismatching(sign: Bool, error: WordRangeFailure, unsigned: Nat, capacity: Nat):
+    (if (sign) WordRangeFailure.below else WordRangeFailure.above) == error -> natLe(Succ(unsigned), capacity) ->
+    wordNarrowFailureBound(sign, error, plus(wordBitValue(boolNot(sign)), plus(unsigned, unsigned)), Succ(Zero),
+        plus(capacity, capacity)) by proof {
+    when (sign) {
+        case false => {
+            @intro(reported) @intro(bound)
+            @rewriteBack(reported)
+            @exact(True.intro)
+        }
+        case true => {
+            @intro(reported) @intro(bound)
+            @rewriteBack(reported)
+            @have(doubled, natLe(plus(Succ(unsigned), Succ(unsigned)), plus(capacity, capacity))) {
+                @exact(wordNatLeAdd(Succ(unsigned), capacity, Succ(unsigned), capacity, bound, bound))
+            }
+            @exact(subst({ lower: Nat -> natLe(lower, plus(capacity, capacity)) },
+                plus(Succ(unsigned), Succ(unsigned)), Succ(Succ(plus(unsigned, unsigned))),
+                wordNarrowDoubleSuccessor(unsigned), doubled))
+        }
+    }
+}
+
+private theorem wordNarrowZeroConsBound<extra: Nat>(bit: Bool, rest: Vec<Bool, extra>, sign: Bool, error: WordRangeFailure):
+    (wordNarrowTo(Zero, extra, SignedWord<extra>(rest, sign)) == Result.err<SignedWord<Zero>, WordRangeFailure>(error) ->
+        wordNarrowFailureBound(sign, error, wordUnsigned(extra, rest), Succ(Zero), wordWeight(extra))) ->
+    wordNarrowTo(Zero, Succ(extra), SignedWord<Succ(extra)>(Vec.cons<Bool, extra>(bit, rest), sign)) ==
+        Result.err<SignedWord<Zero>, WordRangeFailure>(error) ->
+    wordNarrowFailureBound(sign, error, wordUnsigned(Succ(extra), Vec.cons<Bool, extra>(bit, rest)),
+        Succ(Zero), wordWeight(Succ(extra))) by proof {
+    @rewrite(wordNarrowZeroCons(bit, rest, sign))
+    @rewrite(wordUnsignedCons(bit, rest))
+    @rewrite(wordWeightSucc(extra))
+    @have(errorValue, (reported: WordRangeFailure) -> Result.err<SignedWord<Zero>, WordRangeFailure>(reported) ==
+        Result.err<SignedWord<Zero>, WordRangeFailure>(error) -> reported == error) {
+        @intro(reported) @intro(observed)
+        @exact(congrArg<Result<SignedWord<Zero>, WordRangeFailure>, WordRangeFailure>(
+            { outcome: Result<SignedWord<Zero>, WordRangeFailure> -> when (outcome) {
+                case Result.ok(value) => reported
+                case Result.err(found) => found
+            } }, Result.err<SignedWord<Zero>, WordRangeFailure>(reported), Result.err<SignedWord<Zero>, WordRangeFailure>(error), observed))
+    }
+    when (sign) {
+        case false => when (bit) {
+            case false => { @intro(tail) @intro(observed) @exact(wordNarrowZeroMatching(false, error,
+                wordUnsigned(extra, rest), wordWeight(extra), tail(observed))) }
+            case true => { @intro(tail) @intro(observed) @exact(wordNarrowZeroMismatching(false, error,
+                wordUnsigned(extra, rest), wordWeight(extra), errorValue(WordRangeFailure.above, observed), wordUnsignedBelowWeight(extra, rest))) }
+        }
+        case true => when (bit) {
+            case false => { @intro(tail) @intro(observed) @exact(wordNarrowZeroMismatching(true, error,
+                wordUnsigned(extra, rest), wordWeight(extra), errorValue(WordRangeFailure.below, observed), wordUnsignedBelowWeight(extra, rest))) }
+            case true => { @intro(tail) @intro(observed) @exact(wordNarrowZeroMatching(true, error,
+                wordUnsigned(extra, rest), wordWeight(extra), tail(observed))) }
+        }
+    }
+}
+
+private theorem wordNarrowZeroFailure(extra: Nat): (bits: Vec<Bool, extra>) -> (sign: Bool) -> (error: WordRangeFailure) ->
+    wordNarrowTo(Zero, extra, SignedWord<extra>(bits, sign)) == Result.err<SignedWord<Zero>, WordRangeFailure>(error) ->
+    wordNarrowFailureBound(sign, error, wordUnsigned(extra, bits), Succ(Zero), wordWeight(extra)) by proof {
+    @induct(extra) {
+        case Zero => {
+            @intro(bits) @intro(sign) @intro(error) @intro(impossible)
+            when (impossible) {}
+        }
+        case Succ(rest) with ih => {
+            @intro(bits) @intro(sign) @intro(error)
+            when (bits) {
+                case Vec.cons(k, bit, tail) => @exact(wordNarrowZeroConsBound(bit, tail, sign, error, ih(tail, sign, error)))
+            }
+        }
+    }
+}
+
+private theorem wordNarrowFailure(width: Nat, extra: Nat): (bits: Vec<Bool, plus(width, extra)>) ->
+    (sign: Bool) -> (error: WordRangeFailure) ->
+    wordNarrowTo(width, extra, SignedWord<plus(width, extra)>(bits, sign)) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowFailureBound(sign, error, wordUnsigned(plus(width, extra), bits), wordWeight(width),
+        wordWeight(plus(width, extra))) by proof {
+    @induct(width) {
+        case Zero => @exact(wordNarrowZeroFailure(extra))
+        case Succ(rest) with ih => {
+            @intro(bits) @intro(sign) @intro(error)
+            when (bits) {
+                case Vec.cons(k, bit, tail) => {
+                    @intro(rejected)
+                    @exact(wordNarrowFailureShift(sign, error, bit, wordUnsigned(plus(rest, extra), tail),
+                        wordWeight(rest), wordWeight(plus(rest, extra)),
+                        ih(tail, sign, error, wordNarrowConsError(rest, extra, bit, tail, sign, error, rejected))))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordNarrowOneAtZero(bit: Bool, sign: Bool):
+    wordNarrowTo(Zero, Succ(Zero), SignedWord<Succ(Zero)>(Vec.cons<Bool, Zero>(bit, Vec.nil<Bool>), sign)) ==
+    wordNarrowOne(SignedWord<Succ(Zero)>(Vec.cons<Bool, Zero>(bit, Vec.nil<Bool>), sign)) by proof {
+    when (bit) {
+        case false => when (sign) { case false => @exact(refl) case true => @exact(refl) }
+        case true => when (sign) { case false => @exact(refl) case true => @exact(refl) }
+    }
+}
+
+private theorem wordNarrowOneFailure(width: Nat): (bits: Vec<Bool, Succ(width)>) ->
+    (sign: Bool) -> (error: WordRangeFailure) ->
+    wordNarrowOne(SignedWord<Succ(width)>(bits, sign)) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowFailureBound(sign, error, wordUnsigned(Succ(width), bits), wordWeight(width), wordWeight(Succ(width))) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits) @intro(sign) @intro(error)
+            when (bits) {
+                case Vec.cons(k, bit, tail) => when (tail) {
+                    case Vec.nil => {
+                        @intro(rejected)
+                        @exact(wordNarrowFailure(Zero, Succ(Zero), Vec.cons<Bool, Zero>(bit, Vec.nil<Bool>), sign, error,
+                            eqTrans(wordNarrowTo(Zero, Succ(Zero), SignedWord<Succ(Zero)>(Vec.cons<Bool, Zero>(bit, Vec.nil<Bool>), sign)),
+                                wordNarrowOne(SignedWord<Succ(Zero)>(Vec.cons<Bool, Zero>(bit, Vec.nil<Bool>), sign)),
+                                Result.err<SignedWord<Zero>, WordRangeFailure>(error), wordNarrowOneAtZero(bit, sign), rejected)))
+                    }
+                }
+            }
+        }
+        case Succ(rest) with ih => {
+            @intro(bits) @intro(sign) @intro(error)
+            when (bits) {
+                case Vec.cons(k, bit, tail) => {
+                    @intro(rejected)
+                    @exact(wordNarrowFailureShift(sign, error, bit, wordUnsigned(Succ(rest), tail),
+                        wordWeight(rest), wordWeight(Succ(rest)),
+                        ih(tail, sign, error, wordNarrowOneConsError(bit, tail, sign, error, rejected))))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordNegativePartDifferenceBound(unsigned: Nat): (capacity: Nat) -> (required: Nat) ->
+    natLe(plus(required, unsigned), capacity) -> natLe(required, intNegativePart(intFromDifference(unsigned, capacity))) by proof {
+    @induct(unsigned) {
+        case Zero => {
+            @intro(capacity) @intro(required)
+            @rewrite(plusZeroRight(required))
+            when (capacity) {
+                case Zero => { @intro(bound) @exact(bound) }
+                case Succ(previous) => { @intro(bound) @exact(bound) }
+            }
+        }
+        case Succ(tail) with ih => {
+            @intro(capacity) @intro(required)
+            @rewrite(plusSuccRight(required, tail))
+            when (capacity) {
+                case Zero => { @intro(impossible) when (impossible) {} }
+                case Succ(previous) => @exact(ih(previous, required))
+            }
+        }
+    }
+}
+
+private theorem wordNarrowFailureAboveValue<width: Nat>(bits: Vec<Bool, width>, sign: Bool, target: Nat):
+    wordNarrowFailureBound(sign, WordRangeFailure.above, wordUnsigned(width, bits), target, wordWeight(width)) ->
+    natLe(target, intPositivePart(wordInteger(SignedWord<width>(bits, sign)))) by proof {
+    when (sign) {
+        case false => {
+            @intro(bound)
+            @have(interpreted, wordInteger(SignedWord<width>(bits, false)) == Int.NonNeg(wordUnsigned(width, bits))) {
+                @exact(intDifferenceZeroRight(wordUnsigned(width, bits)))
+            }
+            @rewrite(interpreted)
+            @exact(bound)
+        }
+        case true => { @intro(impossible) when (impossible) {} }
+    }
+}
+
+private theorem wordNarrowFailureBelowValue<width: Nat>(bits: Vec<Bool, width>, sign: Bool, target: Nat):
+    wordNarrowFailureBound(sign, WordRangeFailure.below, wordUnsigned(width, bits), target, wordWeight(width)) ->
+    natLe(Succ(target), intNegativePart(wordInteger(SignedWord<width>(bits, sign)))) by proof {
+    when (sign) {
+        case false => { @intro(impossible) when (impossible) {} }
+        case true => @exact(wordNegativePartDifferenceBound(wordUnsigned(width, bits), wordWeight(width), Succ(target)))
+    }
+}
+
+public theorem wordIntegerNarrowOneAbove<width: Nat>(source: SignedWord<Succ(width)>):
+    wordNarrowOne(source) == Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.above) ->
+    natLe(wordWeight(width), intPositivePart(wordInteger(source))) by proof {
+    when (source) {
+        case SignedWord(bits, sign) => {
+            @intro(rejected)
+            @exact(wordNarrowFailureAboveValue(bits, sign, wordWeight(width),
+                wordNarrowOneFailure(width)(bits, sign, WordRangeFailure.above, rejected)))
+        }
+    }
+}
+
+public theorem wordIntegerNarrowOneBelow<width: Nat>(source: SignedWord<Succ(width)>):
+    wordNarrowOne(source) == Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.below) ->
+    natLe(Succ(wordWeight(width)), intNegativePart(wordInteger(source))) by proof {
+    when (source) {
+        case SignedWord(bits, sign) => {
+            @intro(rejected)
+            @exact(wordNarrowFailureBelowValue(bits, sign, wordWeight(width),
+                wordNarrowOneFailure(width)(bits, sign, WordRangeFailure.below, rejected)))
+        }
+    }
+}
+
+public theorem wordIntegerNarrowAbove(width: Nat, extra: Nat, source: SignedWord<plus(width, extra)>):
+    wordNarrowTo(width, extra, source) == Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.above) ->
+    natLe(wordWeight(width), intPositivePart(wordInteger(source))) by proof {
+    when (source) {
+        case SignedWord(bits, sign) => {
+            @intro(rejected)
+            @exact(wordNarrowFailureAboveValue(bits, sign, wordWeight(width),
+                wordNarrowFailure(width, extra, bits, sign, WordRangeFailure.above, rejected)))
+        }
+    }
+}
+
+public theorem wordIntegerNarrowBelow(width: Nat, extra: Nat, source: SignedWord<plus(width, extra)>):
+    wordNarrowTo(width, extra, source) == Result.err<SignedWord<width>, WordRangeFailure>(WordRangeFailure.below) ->
+    natLe(Succ(wordWeight(width)), intNegativePart(wordInteger(source))) by proof {
+    when (source) {
+        case SignedWord(bits, sign) => {
+            @intro(rejected)
+            @exact(wordNarrowFailureBelowValue(bits, sign, wordWeight(width),
+                wordNarrowFailure(width, extra, bits, sign, WordRangeFailure.below, rejected)))
+        }
+    }
+}

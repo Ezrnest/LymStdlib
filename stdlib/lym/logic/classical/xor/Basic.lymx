@@ -1,0 +1,110 @@
+package lym.logic.classical.xor
+
+import lym.logic.*
+import lym.logic.classical.negation.*
+import lym.logic.classical.iff.*
+
+public theorem not_xor(a: Prop, b: Prop): Iff<Not<Xor(a, b)>, Iff<a, b>> by proof {
+    @have(forward, Not<Xor(a, b)> -> Iff<a, b>) {
+        @intro(noExclusive)
+        @exact(And<a -> b, b -> a>(
+            { ha: a -> by_contradiction(b, { nb: Not<b> ->
+                noExclusive(Or.inl<And<a, Not<b>>, And<b, Not<a>>>(And(ha, nb))) }) },
+            { hb: b -> by_contradiction(a, { na: Not<a> ->
+                noExclusive(Or.inr<And<a, Not<b>>, And<b, Not<a>>>(And(hb, na))) }) }))
+    }
+    @have(backward, Iff<a, b> -> Not<Xor(a, b)>) {
+        @intro(And(toB, toA)) @intro(exclusive)
+        when (exclusive) {
+            case Or.inl(both) => proof { @destruct(both, And(ha, nb)) @exact(nb(toB(ha))) }
+            case Or.inr(both) => proof { @destruct(both, And(hb, na)) @exact(na(toA(hb))) }
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem xor_iff_not_iff(a: Prop, b: Prop): Iff<Xor(a, b), Not<Iff<a, b>>> by proof {
+    @exact(Iff.not_right(Xor(a, b), Iff<a, b>, not_xor(a, b)))
+}
+
+public theorem xor_iff_not_iff'(a: Prop, b: Prop): Iff<Xor(a, b), Iff<Not<a>, b>> by proof {
+    @destruct(xor_iff_not_iff(a, b), And(toNegative, fromNegative))
+    @destruct(not_iff(a, b), And(toOpposite, fromOpposite))
+    @exact(And<Xor(a, b) -> Iff<Not<a>, b>, Iff<Not<a>, b> -> Xor(a, b)>(
+        { h: Xor(a, b) -> toOpposite(toNegative(h)) },
+        { h: Iff<Not<a>, b> -> fromNegative(fromOpposite(h)) }))
+}
+
+public theorem xor_iff_iff_not(a: Prop, b: Prop): Iff<Xor(a, b), Iff<a, Not<b>>> by proof {
+    @destruct(xor_iff_not_iff'(a, b), And(toOpposite, fromOpposite))
+    @exact(And<Xor(a, b) -> Iff<a, Not<b>>, Iff<a, Not<b>> -> Xor(a, b)>(
+        { h: Xor(a, b) -> Iff.not_right(a, b, toOpposite(h)) },
+        { h: Iff<a, Not<b>> -> fromOpposite(Iff.not_left(a, b, h)) }))
+}
+
+public theorem xor_not_left(a: Prop, b: Prop): Iff<Xor(Not<a>, b), Iff<a, b>> by proof {
+    @have(forward, Xor(Not<a>, b) -> Iff<a, b>) {
+        @intro(exclusive)
+        when (exclusive) {
+            case Or.inl(both) => proof {
+                @destruct(both, And(na, nb))
+                @exact(And<a -> b, b -> a>(
+                    { ha: a -> falseElimProp(b, na(ha)) }, { hb: b -> falseElimProp(a, nb(hb)) }))
+            }
+            case Or.inr(both) => proof {
+                @destruct(both, And(hb, nna))
+                @exact(And<a -> b, b -> a>({ ignored: a -> hb }, { ignored: b -> of_not_not(a, nna) }))
+            }
+        }
+    }
+    @have(backward, Iff<a, b> -> Xor(Not<a>, b)) {
+        @intro(And(toB, toA))
+        when (em(a)) {
+            case Or.inl(ha) => @exact(Or.inr<And<Not<a>, Not<b>>, And<b, Not<Not<a>>>>(
+                And<b, Not<Not<a>>>(toB(ha), { na: Not<a> -> na(ha) })))
+            case Or.inr(na) => @exact(Or.inl<And<Not<a>, Not<b>>, And<b, Not<Not<a>>>>(
+                And(na, Function.mt(b, a, toA, na))))
+        }
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem xor_not_right(a: Prop, b: Prop): Iff<Xor(a, Not<b>), Iff<a, b>> by proof {
+    @destruct(xorCommIff(a, Not<b>), And(swap, swapBack))
+    @destruct(xor_not_left(b, a), And(toSame, fromSame))
+    @exact(And<Xor(a, Not<b>) -> Iff<a, b>, Iff<a, b> -> Xor(a, Not<b>)>(
+        { h: Xor(a, Not<b>) -> andComm(b -> a, a -> b, toSame(swap(h))) },
+        { h: Iff<a, b> -> swapBack(fromSame(andComm(a -> b, b -> a, h))) }))
+}
+
+public theorem xor_not_not(a: Prop, b: Prop): Iff<Xor(Not<a>, Not<b>), Xor(a, b)> by proof {
+    @have(forward, Xor(Not<a>, Not<b>) -> Xor(a, b)) {
+        @intro(exclusive)
+        when (exclusive) {
+            case Or.inl(both) => proof {
+                @destruct(both, And(na, nnb))
+                @exact(Or.inr<And<a, Not<b>>, And<b, Not<a>>>(And(of_not_not(b, nnb), na)))
+            }
+            case Or.inr(both) => proof {
+                @destruct(both, And(nb, nna))
+                @exact(Or.inl<And<a, Not<b>>, And<b, Not<a>>>(And(of_not_not(a, nna), nb)))
+            }
+        }
+    }
+    @have(backward, Xor(a, b) -> Xor(Not<a>, Not<b>)) {
+        @intro(exclusive)
+        when (exclusive) {
+            case Or.inl(both) => proof {
+                @destruct(both, And(ha, nb))
+                @exact(Or.inr<And<Not<a>, Not<Not<b>>>, And<Not<b>, Not<Not<a>>>>(
+                    And<Not<b>, Not<Not<a>>>(nb, { na: Not<a> -> na(ha) })))
+            }
+            case Or.inr(both) => proof {
+                @destruct(both, And(hb, na))
+                @exact(Or.inl<And<Not<a>, Not<Not<b>>>, And<Not<b>, Not<Not<a>>>>(
+                    And<Not<a>, Not<Not<b>>>(na, { nb: Not<b> -> nb(hb) })))
+            }
+        }
+    }
+    @exact(And(forward, backward))
+}

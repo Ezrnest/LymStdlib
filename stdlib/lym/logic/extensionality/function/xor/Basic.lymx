@@ -1,0 +1,18 @@
+package lym.logic.extensionality.function.xor
+
+import lym.core.*
+
+import lym.logic.*
+import lym.logic.extensionality.*
+import lym.logic.extensionality.function.laws.*
+
+// These are equalities of functions, not merely pointwise logical equivalences.
+public theorem xor_true(): Xor(True) == { P: Prop -> Not<P> } by proof {
+    @exact(funExtNondependent<Prop, Prop>(Xor(True), { P: Prop -> Not<P> },
+        { P: Prop -> propExt(Xor(True, P), Not<P>, xorTrueIff(P)) }))
+}
+
+public theorem xor_false(): Xor(False) == { P: Prop -> P } by proof {
+    @exact(funExtNondependent<Prop, Prop>(Xor(False), { P: Prop -> P },
+        { P: Prop -> propExt(Xor(False, P), P, xorFalseIff(P)) }))
+}

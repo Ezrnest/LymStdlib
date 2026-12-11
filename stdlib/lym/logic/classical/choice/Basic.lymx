@@ -1,0 +1,31 @@
+package lym.logic.classical.choice
+
+import lym.logic.*
+import lym.logic.decidable.beq.DecidableEq
+import lym.logic.decidable.*
+import lym.logic.choice.*
+import lym.logic.choice.laws.*
+import lym.logic.classical.aliases.*
+
+universe u, v
+
+// Noncomputable: excluded middle only proves inhabitation; choice produces the decision data.
+public fun classicalDec(P: Prop): Decidable<P> = typeChoice(classicalDecidableNonempty(P))
+
+public fun <A: Sort u> classicalDecPred(P: A -> Prop): DecidablePred<A, P> =
+    { value: A -> classicalDec(P(value)) }
+
+public fun <A: Sort u> classicalDecRel(P: A -> A -> Prop): (left: A) -> (right: A) -> Decidable<P(left, right)> =
+    { left: A, right: A -> classicalDec(P(left, right)) }
+
+public fun <A: Sort u> classicalDecEq(): DecidableEq<A> =
+    { left: A, right: A -> classicalDec(left == right) }
+
+public fun <A: Sort u, C: Sort v> classicalExistsCases(P: A -> Prop, fallback: C,
+    branch: (a: A) -> P(a) -> C): C =
+    dite<C>(Exists<A, P>, classicalDec(Exists<A, P>),
+        { witness: Exists<A, P> -> branch(choose(P, witness), chooseSpec(P, witness)) },
+        { absent: Not<Exists<A, P>> -> fallback })
+
+public fun <A: Sort u> classicalByContradiction(refuteEmpty: Not<A -> False>): A =
+    typeChoice(classicalNonemptyByContradiction(refuteEmpty))

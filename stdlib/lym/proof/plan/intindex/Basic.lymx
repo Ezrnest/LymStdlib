@@ -1,0 +1,107 @@
+package lym.proof.plan.intindex
+
+import lym.core.List
+import lym.logic.And
+import lym.logic.bool.Bool.false_eq_true_eq_False
+import lym.math.int.*
+import lym.math.int.order.*
+import lym.math.nat.order.*
+import lym.proof.plan.*
+import lym.core.Nat.Succ
+
+public fun intIndexInBounds(index: Int, length: Int): Prop #transparent =
+    And<intLessEqual(intZero, index) == true, intLess(index, length) == true>
+
+public theorem intIndexBoundsIntro(index: Int, length: Int,
+    lower: intLessEqual(intZero, index) == true, upper: intLess(index, length) == true):
+    intIndexInBounds(index, length) by proof {
+    @exact(And(lower, upper))
+}
+
+public theorem intIndexBoundsLower(index: Int, length: Int, bounds: intIndexInBounds(index, length)):
+    intLessEqual(intZero, index) == true by proof {
+    @destruct(bounds, And(lower, upper))
+    @exact(lower)
+}
+
+public theorem intIndexBoundsUpper(index: Int, length: Int, bounds: intIndexInBounds(index, length)):
+    intLess(index, length) == true by proof {
+    @destruct(bounds, And(lower, upper))
+    @exact(upper)
+}
+
+public theorem intIndexNatRoundTrip(index: Int, lower: intLessEqual(intZero, index) == true):
+    natToInt(intPositivePart(index)) == index by proof {
+    when (index) {
+        case Int.NonNeg(magnitude) => { @intro(lower) @exact(refl) }
+        case Int.NegSucc(previous) => {
+            @intro(lower)
+            @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(lower)) }
+            when (impossible) {}
+        }
+    }
+}
+
+public theorem intIndexNatBound(index: Int, length: Nat, bounds: intIndexInBounds(index, natToInt(length))):
+    natLe(Succ(intPositivePart(index)), length) by proof {
+    when (index) {
+        case Int.NonNeg(magnitude) => {
+            @intro(bounds)
+            @destruct(bounds, And(lower, upper))
+            @exact(natLeBoolTrue(Succ(magnitude), length, upper))
+        }
+        case Int.NegSucc(previous) => {
+            @intro(bounds)
+            @destruct(bounds, And(lower, upper))
+            @have(impossible, False) { @exact(Bool.false_eq_true_eq_False()(lower)) }
+            when (impossible) {}
+        }
+    }
+}
+
+// Source search matches the arithmetic shape before checking definitional equality.
+private theorem namedSuccessorLower(index: Int, lower: intLessEqual(intZero, index) == true):
+    intLessEqual(intZero, intAdd(index, intOne)) == true by proof {
+    @exact(intSuccessorNonnegative(index, lower))
+}
+
+private theorem namedSuccessorUpper(index: Int, length: Int, upper: intLess(index, intSub(length, intOne)) == true):
+    intLess(intAdd(index, intOne), length) == true by proof {
+    @exact(intSuccessorLessOfLessPred(index, length, upper))
+}
+
+private theorem namedReverseLower(index: Int, length: Int,
+    lower: intLessEqual(intZero, index) == true, upper: intLess(index, length) == true):
+    intLessEqual(intZero, intSub(intSub(length, intOne), index)) == true by proof {
+    @exact(intReverseIndexLower(index, length, lower, upper))
+}
+
+private theorem namedReverseUpper(index: Int, length: Int,
+    lower: intLessEqual(intZero, index) == true, upper: intLess(index, length) == true):
+    intLess(intSub(intSub(length, intOne), index), length) == true by proof {
+    @exact(intReverseIndexUpper(index, length, lower, upper))
+}
+
+private rulegroup indexComparisons {
+    intSuccessorNonnegative, intSuccessorLessOfLessPred, intAddNonnegative, intAddLessOfLessSub,
+    intReverseIndexLower, intReverseIndexUpper, namedSuccessorLower, namedSuccessorUpper, namedReverseLower, namedReverseUpper
+}
+
+private fun comparisonUsing(arithmetic: List<ProofAction>): ProofAction = ProofAction.first([
+    [ProofAction.assumption], [ProofAction.refl], arithmetic
+])
+
+private fun closeComparison(): ProofAction = comparisonUsing([ProofAction.solve(indexComparisons)])
+
+private fun finishIndexBounds(upper: ProofAction): ProofPlan = ProofPlan.first([
+    [ProofAction.assumption],
+    [proofRule(intIndexBoundsIntro), closeComparison(), upper]
+])
+
+@tactic
+public fun indexBounds(): ProofPlan #pure = finishIndexBounds(closeComparison())
+
+@tactic
+public fun indexBoundsWithin(span: ProofRef): ProofPlan #pure = finishIndexBounds(comparisonUsing([
+    proofRuleAt(intAddLessOfRange, span), closeComparison(), closeComparison()
+]))

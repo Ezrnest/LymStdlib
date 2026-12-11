@@ -1,0 +1,45 @@
+package lym.math.int.binary.spec.conversion
+
+import lym.core.Result
+import lym.collections.Result.map
+import lym.core.*
+import lym.math.int.binary.*
+import lym.math.int.binary.conversion.*
+import lym.math.int.binary.spec.binaryIntegerValue
+import lym.math.int.word.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.conversion.*
+import lym.math.int.word.spec.conversion.failure.*
+import lym.math.nat.plus
+
+public theorem binaryIntegerExtendExact(width: Nat, extra: Nat, value: SignedWord<width>):
+    binaryIntegerValue(binaryIntegerExtend(width, extra, value)) == wordInteger(value) by proof {
+    @exact(wordIntegerExtendTo(width, extra, value))
+}
+
+public fun binaryIntegerNarrowOutcome(width: Nat, outcome: Result<BinaryInteger, WordRangeFailure>, expected: Int): Prop =
+    when (outcome) {
+        case Result.ok(kept) => binaryIntegerValue(kept) == expected
+        case Result.err(error) => wordNarrowErrorBound(width, error, expected)
+    }
+
+public theorem binaryIntegerNarrowExact(width: Nat, extra: Nat, value: SignedWord<plus(width, extra)>):
+    binaryIntegerNarrowOutcome(width, binaryIntegerNarrow(width, extra, value), wordInteger(value)) by proof {
+    @have(classify, (outcome: Result<SignedWord<width>, WordRangeFailure>) ->
+        wordNarrowTo(width, extra, value) == outcome -> binaryIntegerNarrowOutcome(width,
+            Result.map(outcome, { kept: SignedWord<width> -> BinaryInteger(width, kept) }), wordInteger(value))) {
+        @intro(outcome)
+        when (outcome) {
+            case Result.ok(kept) => {
+                @intro(narrowed)
+                @exact(wordIntegerNarrowTo(width, extra, value, kept, narrowed))
+            }
+            case Result.err(error) => {
+                @intro(narrowed)
+                @exact(wordNarrowErrorBoundSound<width, extra>(value, error, narrowed))
+            }
+        }
+    }
+    @exact(classify(wordNarrowTo(width, extra, value), eqRefl(wordNarrowTo(width, extra, value))))
+}

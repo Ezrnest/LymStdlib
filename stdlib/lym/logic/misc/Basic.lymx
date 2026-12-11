@@ -1,0 +1,82 @@
+package lym.logic.misc
+
+import lym.core.heq.*
+import lym.logic.uniqueness.*
+
+import lym.core.*
+import lym.core.subtype.*
+import lym.logic.*
+import lym.logic.decidable.beq.DecidableEq
+
+universe u, v, i, j, k, l, m
+
+// The instance becomes an explicit evidence-taking function. The carrier is Sort-polymorphic.
+public fun <A: Sort u> decidableEq_of_subsingleton(single: Subsingleton<A>): DecidableEq<A> =
+    { left: A, right: A -> Decidable.isTrue<left == right>(single(left, right)) }
+
+public theorem subsingletonSubtype<A: Sort u>(P: A -> Prop, single: Subsingleton<A>): Subsingleton<Subtype<A, P>> by proof {
+    @intro(left) @intro(right)
+    @exact(Subtype.ext(left, right, single(Subtype.value(left), Subtype.value(right))))
+}
+
+// Keep dependent function arguments under the eliminator's motive.
+public theorem heqApplication<A: Sort u, B: Sort u, C: Sort u>(x: A, y: B, args: HEq<A, x, B, y>):
+    (f: A -> C) -> (g: B -> C) -> HEq<A -> C, f, B -> C, g> -> f(x) == g(y) by proof {
+    when (args) { case HEq.refl => {
+        @intro(f) @intro(g) @intro(functions)
+        @exact(congrFun(f, g, eqOfHEq(f, g, functions), x))
+    } }
+}
+
+public theorem congr_heq<A: Sort u, B: Sort u, C: Sort u>(f: A -> C, g: B -> C, x: A, y: B,
+    functions: HEq<A -> C, f, B -> C, g>, args: HEq<A, x, B, y>): f(x) == g(y) by proof {
+    @exact(heqApplication(x, y, args, f, g, functions))
+}
+
+public theorem congr_arg_heq<A: Sort u>(B: A -> Sort v, f: (a: A) -> B(a),
+    left: A, right: A, same: left == right): HEq<B(left), f(left), B(right), f(right)> by proof {
+    when (same) { case Eq.refl(at) => @exact(heqRefl(f(at))) }
+}
+
+public theorem eq_iff_eq_cancel_left<A: Sort u>(b: A, c: A):
+    Iff<((a: A) -> Iff<a == b, a == c>), b == c> by proof {
+    @have(forward, ((a: A) -> Iff<a == b, a == c>) -> b == c) {
+        @intro(all)
+        @exact(andLeft(b == b -> b == c, b == c -> b == b, all(b))(eqRefl(b)))
+    }
+    @have(backward, b == c -> (a: A) -> Iff<a == b, a == c>) {
+        @intro(same) @intro(a)
+        @exact(And({ h: a == b -> eqTrans(a, b, c, h, same) },
+            { h: a == c -> eqTrans(a, c, b, h, eqSym(b, c, same)) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem eq_iff_eq_cancel_right<A: Sort u>(a: A, b: A):
+    Iff<((c: A) -> Iff<a == c, b == c>), a == b> by proof {
+    @have(forward, ((c: A) -> Iff<a == c, b == c>) -> a == b) {
+        @intro(all)
+        @exact(andRight(a == b -> b == b, b == b -> a == b, all(b))(eqRefl(b)))
+    }
+    @have(backward, a == b -> (c: A) -> Iff<a == c, b == c>) {
+        @intro(same) @intro(c)
+        @exact(And({ h: a == c -> eqTrans(b, a, c, eqSym(a, b, same), h) },
+            { h: b == c -> eqTrans(a, b, c, same, h) }))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem ne_and_eq_iff_right<A: Sort u>(a: A, b: A, c: A, different: Not<b == c>):
+    Iff<And<Not<a == b>, a == c>, a == c> by proof {
+    @have(backward, a == c -> And<Not<a == b>, a == c>) {
+        @intro(same)
+        @exact(And({ h: a == b -> different(eqTrans(b, a, c, eqSym(a, b, h), same)) }, same))
+    }
+    @exact(And({ both: And<Not<a == b>, a == c> -> andRight(Not<a == b>, a == c, both) }, backward))
+}
+
+// All five Sort levels are independent. The result family keeps the original argument order.
+public fun <I: Sort i, J: Sort j, K: I -> Sort k, L: J -> Sort l,
+    R: (a: I) -> K(a) -> (b: J) -> L(b) -> Sort m>
+    swap₂(f: (a: I) -> (x: K(a)) -> (b: J) -> (y: L(b)) -> R(a, x, b, y),
+        b: J, y: L(b), a: I, x: K(a)): R(a, x, b, y) = f(a, x, b, y)

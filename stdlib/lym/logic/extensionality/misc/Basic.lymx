@@ -1,0 +1,19 @@
+package lym.logic.extensionality.misc
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.extensionality.*
+
+universe u
+
+// These are proposition equalities, independent of the Lean simproc that uses them.
+public theorem eq_comm_eq<A: Sort u>(a: A, b: A): (a == b) == (b == a) by proof {
+    @exact(propExt(a == b, b == a,
+        And({ h: a == b -> eqSym(a, b, h) }, { h: b == a -> eqSym(b, a, h) })))
+}
+
+public theorem iff_comm_eq(a: Prop, b: Prop): Iff<a, b> == Iff<b, a> by proof {
+    @exact(propExt(Iff<a, b>, Iff<b, a>,
+        And({ h: Iff<a, b> -> andComm(a -> b, b -> a, h) },
+            { h: Iff<b, a> -> andComm(b -> a, a -> b, h) })))
+}

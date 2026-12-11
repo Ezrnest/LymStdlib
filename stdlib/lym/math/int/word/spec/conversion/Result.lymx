@@ -1,0 +1,26 @@
+package lym.math.int.word.spec.conversion
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.conversion.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.result.*
+import lym.math.nat.*
+
+public theorem wordNarrowResultExact<width: Nat, extra: Nat>(
+    source: Result<SignedWord<plus(width, extra)>, WordRangeFailure>, expected: Int, kept: SignedWord<width>):
+    wordResultExact(source, expected) ->
+    wordNarrowResult<width, extra>(source) == Result.ok<SignedWord<width>, WordRangeFailure>(kept) ->
+    wordInteger(kept) == expected by proof {
+    when (source) {
+        case Result.err(error) => { @intro(impossible) when (impossible) {} }
+        case Result.ok(value) => {
+            @intro(exact) @intro(narrowed)
+            @exact(eqTrans(wordInteger(kept), wordInteger(value), expected,
+                wordIntegerNarrowTo(width, extra, value, kept, narrowed), exact))
+        }
+    }
+}

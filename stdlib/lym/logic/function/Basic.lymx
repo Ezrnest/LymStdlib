@@ -1,0 +1,150 @@
+package lym.logic.function
+
+import lym.core.*
+import lym.logic.*
+
+universe u, v, w, z
+
+// All predicates carry explicit evidence and preserve independent Sort levels.
+public type Injective(A: Sort u, B: Sort v, f: A -> B) =
+    (left: A) -> (right: A) -> f(left) == f(right) -> left == right
+
+public type Surjective(A: Sort u, B: Sort v, f: A -> B) =
+    (value: B) -> Exists<A, { preimage: A -> f(preimage) == value }>
+
+public type Bijective(A: Sort u, B: Sort v, f: A -> B) =
+    And<Injective<A, B, f>, Surjective<A, B, f>>
+
+public type LeftInverse(A: Sort u, B: Sort v, g: B -> A, f: A -> B) =
+    (value: A) -> g(f(value)) == value
+
+public type RightInverse(A: Sort u, B: Sort v, g: B -> A, f: A -> B) =
+    (value: B) -> f(g(value)) == value
+
+public fun <A: Sort u> functionId(value: A): A = value
+
+public fun <A: Sort u, B: Sort v, C: Sort w> functionCompose(g: B -> C, f: A -> B): A -> C #transparent =
+    { value: A -> g(f(value)) }
+
+public theorem Function.id_comp<A: Sort u, B: Sort v>(f: A -> B):
+    functionCompose(functionId<B>, f) == f by proof { @exact(refl) }
+
+public theorem Function.comp_id<A: Sort u, B: Sort v>(f: A -> B):
+    functionCompose(f, functionId<A>) == f by proof { @exact(refl) }
+
+public theorem Function.comp_assoc<A: Sort u, B: Sort v, C: Sort w, D: Sort z>(
+    h: C -> D, g: B -> C, f: A -> B):
+    functionCompose(functionCompose(h, g), f) == functionCompose(h, functionCompose(g, f)) by proof {
+    @exact(refl)
+}
+
+public theorem Function.injective_id<A: Sort u>(): Injective<A, A, functionId<A>> by proof {
+    @intro(left) @intro(right) @intro(same) @exact(same)
+}
+
+public theorem Function.surjective_id<A: Sort u>(): Surjective<A, A, functionId<A>> by proof {
+    @intro(value) @exact(Exists(value, eqRefl(value)))
+}
+
+public theorem Function.bijective_id<A: Sort u>(): Bijective<A, A, functionId<A>> by proof {
+    @exact(And(Function.injective_id<A>(), Function.surjective_id<A>()))
+}
+
+public theorem Function.Injective.comp<A: Sort u, B: Sort v, C: Sort w>(g: B -> C, f: A -> B,
+    gInjective: Injective<B, C, g>, fInjective: Injective<A, B, f>):
+    Injective<A, C, functionCompose(g, f)> by proof {
+    @intro(left) @intro(right) @intro(same)
+    @exact(fInjective(left, right, gInjective(f(left), f(right), same)))
+}
+
+public theorem Function.Surjective.comp<A: Sort u, B: Sort v, C: Sort w>(g: B -> C, f: A -> B,
+    gSurjective: Surjective<B, C, g>, fSurjective: Surjective<A, B, f>):
+    Surjective<A, C, functionCompose(g, f)> by proof {
+    @intro(value)
+    @destruct(gSurjective(value), Exists(middle, middleSpec))
+    @destruct(fSurjective(middle), Exists(preimage, preimageSpec))
+    @exact(Exists(preimage, eqTrans(g(f(preimage)), g(middle), value,
+        congrArg(g, f(preimage), middle, preimageSpec), middleSpec)))
+}
+
+public theorem Function.Bijective.comp<A: Sort u, B: Sort v, C: Sort w>(g: B -> C, f: A -> B,
+    gBijective: Bijective<B, C, g>, fBijective: Bijective<A, B, f>):
+    Bijective<A, C, functionCompose(g, f)> by proof {
+    @destruct(gBijective, And(gInjective, gSurjective))
+    @destruct(fBijective, And(fInjective, fSurjective))
+    @exact(And(Function.Injective.comp(g, f, gInjective, fInjective),
+        Function.Surjective.comp(g, f, gSurjective, fSurjective)))
+}
+
+public theorem Function.Injective.of_comp<A: Sort u, B: Sort v, C: Sort w>(g: B -> C, f: A -> B,
+    injective: Injective<A, C, functionCompose(g, f)>): Injective<A, B, f> by proof {
+    @intro(left) @intro(right) @intro(same)
+    @exact(injective(left, right, congrArg(g, f(left), f(right), same)))
+}
+
+public theorem Function.Surjective.of_comp<A: Sort u, B: Sort v, C: Sort w>(g: B -> C, f: A -> B,
+    surjective: Surjective<A, C, functionCompose(g, f)>): Surjective<B, C, g> by proof {
+    @intro(value)
+    @destruct(surjective(value), Exists(preimage, spec))
+    @exact(Exists(f(preimage), spec))
+}
+
+public theorem Function.Injective.eq_iff<A: Sort u, B: Sort v>(f: A -> B, injective: Injective<A, B, f>,
+    left: A, right: A): Iff<f(left) == f(right), left == right> by proof {
+    @exact(And({ same: f(left) == f(right) -> injective(left, right, same) },
+        { same: left == right -> congrArg(f, left, right, same) }))
+}
+
+public theorem Function.LeftInverse.injective<A: Sort u, B: Sort v>(g: B -> A, f: A -> B,
+    inverse: LeftInverse<A, B, g, f>): Injective<A, B, f> by proof {
+    @intro(left) @intro(right) @intro(same)
+    @exact(eqTrans(left, g(f(left)), right, eqSym(g(f(left)), left, inverse(left)),
+        eqTrans(g(f(left)), g(f(right)), right, congrArg(g, f(left), f(right), same), inverse(right))))
+}
+
+public theorem Function.RightInverse.surjective<A: Sort u, B: Sort v>(g: B -> A, f: A -> B,
+    inverse: RightInverse<A, B, g, f>): Surjective<A, B, f> by proof {
+    @intro(value) @exact(Exists(g(value), inverse(value)))
+}
+
+public theorem Function.LeftInverse.surjective<A: Sort u, B: Sort v>(g: B -> A, f: A -> B,
+    inverse: LeftInverse<A, B, g, f>): Surjective<B, A, g> by proof {
+    @exact(Function.RightInverse.surjective(f, g, inverse))
+}
+
+public theorem Function.RightInverse.injective<A: Sort u, B: Sort v>(g: B -> A, f: A -> B,
+    inverse: RightInverse<A, B, g, f>): Injective<B, A, g> by proof {
+    @exact(Function.LeftInverse.injective(f, g, inverse))
+}
+
+public theorem Function.bijective_of_inverse<A: Sort u, B: Sort v>(f: A -> B, g: B -> A,
+    left: LeftInverse<A, B, g, f>, right: RightInverse<A, B, g, f>): Bijective<A, B, f> by proof {
+    @exact(And(Function.LeftInverse.injective(g, f, left), Function.RightInverse.surjective(g, f, right)))
+}
+
+public theorem Function.LeftInverse.comp<A: Sort u, B: Sort v, C: Sort w>(
+    g: B -> A, f: A -> B, k: C -> B, h: B -> C,
+    first: LeftInverse<A, B, g, f>, second: LeftInverse<B, C, k, h>):
+    LeftInverse<A, C, functionCompose(g, k), functionCompose(h, f)> by proof {
+    @intro(value)
+    @exact(eqTrans(g(k(h(f(value)))), g(f(value)), value,
+        congrArg(g, k(h(f(value))), f(value), second(f(value))), first(value)))
+}
+
+public theorem Function.RightInverse.comp<A: Sort u, B: Sort v, C: Sort w>(
+    g: B -> A, f: A -> B, k: C -> B, h: B -> C,
+    first: RightInverse<A, B, g, f>, second: RightInverse<B, C, k, h>):
+    RightInverse<A, C, functionCompose(g, k), functionCompose(h, f)> by proof {
+    @intro(value)
+    @exact(eqTrans(h(f(g(k(value)))), h(k(value)), value,
+        congrArg(h, f(g(k(value))), k(value), first(k(value))), second(value)))
+}
+
+// Equality is pointwise: no function extensionality or chosen inverse is assumed.
+public theorem Function.inverse_unique_at<A: Sort u, B: Sort v>(
+    f: A -> B, left: B -> A, right: B -> A,
+    leftSpec: LeftInverse<A, B, left, f>, rightSpec: RightInverse<A, B, right, f>, value: B):
+    left(value) == right(value) by proof {
+    @exact(eqTrans(left(value), left(f(right(value))), right(value),
+        congrArg(left, value, f(right(value)), eqSym(f(right(value)), value, rightSpec(value))), leftSpec(right(value))))
+}

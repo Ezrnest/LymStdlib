@@ -1,0 +1,13 @@
+package lym.logic.decidable.beq
+
+import lym.logic.*
+import lym.logic.bool.*
+import lym.logic.decidable.*
+
+public theorem Bool.decide_congr(p: Prop, q: Prop, decideP: Decidable<p>, decideQ: Decidable<q>, same: Iff<p, q>):
+    decide(decideP) == decide(decideQ) by proof {
+    @destruct(same, And(toQ, toP))
+    @exact(boolEqOfTrueIff(decide(decideP), decide(decideQ), And(
+        { hp: decide(decideP) == true -> Bool.decide_true(q, decideQ, toQ(Bool.of_decide_true(p, decideP, hp))) },
+        { hq: decide(decideQ) == true -> Bool.decide_true(p, decideP, toP(Bool.of_decide_true(q, decideQ, hq))) })))
+}

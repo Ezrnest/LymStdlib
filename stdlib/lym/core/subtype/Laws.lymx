@@ -1,0 +1,28 @@
+package lym.core.subtype
+
+import lym.core.*
+import lym.logic.*
+
+universe u
+
+public theorem Subtype.eta<A: Sort u, P: A -> Prop>(pair: Subtype<A, P>):
+    Subtype<A, P>(Subtype.value(pair), Subtype.property(pair)) == pair by proof {
+    when (pair) { case Subtype(value, property) => @exact(refl) }
+}
+
+public theorem Subtype.mk_eq<A: Sort u, P: A -> Prop>(x: A, y: A, same: x == y):
+    (hx: P(x)) -> (hy: P(y)) -> Subtype<A, P>(x, hx) == Subtype<A, P>(y, hy) by proof {
+    when (same) { case Eq.refl(value) => {
+        @intro(hx) @intro(hy)
+        @exact(congrArg({ h: P(value) -> Subtype<A, P>(value, h) }, hx, hy, proofIrrelevance<P(value)>(hx, hy)))
+    } }
+}
+
+public theorem Subtype.ext<A: Sort u, P: A -> Prop>(left: Subtype<A, P>, right: Subtype<A, P>,
+    same: Subtype.value(left) == Subtype.value(right)): left == right by proof {
+    when (left) { case Subtype(x, hx) => {
+        when (right) { case Subtype(y, hy) => {
+            @intro(same) @exact(Subtype.mk_eq<A, P>(x, y, same, hx, hy))
+        } }
+    } }
+}

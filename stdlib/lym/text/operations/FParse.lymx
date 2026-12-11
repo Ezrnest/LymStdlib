@@ -1,0 +1,382 @@
+package lym.text.operations
+
+import lym.text.*
+public import lym.text.decimal.model.*
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.collections.*
+import lym.collections.search.*
+import lym.math.int.intFromDifference
+import lym.math.int.natToInt
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+// A finite semantic digit domain, separate from the UTF-16 input representation.
+public inductive class ParseError: Type {
+    case empty: ParseError
+    case invalidDigit(position: Nat, character: Char): ParseError
+}
+
+public fun decodeDecimalChoice(choice: Option<DecimalDigit>, error: ParseError,
+    rest: Result<List<DecimalDigit>, ParseError>): Result<List<DecimalDigit>, ParseError> = when (choice) {
+    case Option.none => Result.err<List<DecimalDigit>, ParseError>(error)
+    case Option.some(digit) => when (rest) {
+        case Result.err(failure) => Result.err<List<DecimalDigit>, ParseError>(failure)
+        case Result.ok(digits) => Result.ok<List<DecimalDigit>, ParseError>(List.cons<DecimalDigit>(digit, digits))
+    }
+}
+
+public fun decodeDecimalUnits(units: List<Char>, position: Nat): Result<List<DecimalDigit>, ParseError> = when (units) {
+    case List.nil => Result.ok<List<DecimalDigit>, ParseError>(List.nil<DecimalDigit>)
+    case List.cons(head, tail) => decodeDecimalChoice(charDecimalDigit(head), ParseError.invalidDigit(position, head), decodeDecimalUnits(tail, Succ(position)))
+}
+
+// Least-significant digit first gives an independent positional interpretation.
+public fun finishDecimalNat(digits: List<DecimalDigit>): Result<Nat, ParseError> = when (digits) {
+    case List.nil => Result.err<Nat, ParseError>(ParseError.empty)
+    case List.cons(head, tail) => Result.ok<Nat, ParseError>(decimalValue(digits))
+}
+
+public fun finishDecodedNat(decoded: Result<List<DecimalDigit>, ParseError>): Result<Nat, ParseError> = when (decoded) {
+    case Result.err(error) => Result.err<Nat, ParseError>(error)
+    case Result.ok(List.nil()) => Result.err<Nat, ParseError>(ParseError.empty)
+    case Result.ok(digits : List.cons(_, _)) => Result.ok<Nat, ParseError>(decimalValue(digits))
+}
+
+public theorem finishDecodedNatOk(digits: List<DecimalDigit>):
+    finishDecodedNat(Result.ok<List<DecimalDigit>, ParseError>(digits)) == finishDecimalNat(digits) by proof {
+    when (digits) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) => @exact(refl)
+    }
+}
+
+public theorem finishDecodedNatError(error: ParseError):
+    finishDecodedNat(Result.err<List<DecimalDigit>, ParseError>(error)) == Result.err<Nat, ParseError>(error) by proof {
+    @exact(refl)
+}
+
+public fun textParseNat(value: String): Result<Nat, ParseError> = finishDecodedNat(decodeDecimalUnits(value.units, Zero))
+
+private fun finishDecodedInt(negative: Bool, decoded: Result<List<DecimalDigit>, ParseError>): Result<Int, ParseError> =
+    when (finishDecodedNat(decoded)) {
+        case Result.err(error) => Result.err<Int, ParseError>(error)
+        case Result.ok(magnitude) => Result.ok<Int, ParseError>(
+            if (negative) intFromDifference(Zero, magnitude) else natToInt(magnitude))
+    }
+
+// Error positions count UTF-16 code units in the original input, including the sign.
+public fun String.parseInt(): Result<Int, ParseError> = when (this.units) {
+    case List.nil => Result.err<Int, ParseError>(ParseError.empty)
+    case units : List.cons(head, tail) =>
+        if (charEqual(head, '-')) finishDecodedInt(true, decodeDecimalUnits(tail, Succ(Zero)))
+        else if (charEqual(head, '+')) finishDecodedInt(false, decodeDecimalUnits(tail, Succ(Zero)))
+        else finishDecodedInt(false, decodeDecimalUnits(units, Zero))
+}
+
+public fun textToNatOrNone(value: String): Option<Nat> = when (textParseNat(value)) {
+    case Result.err(error) => Option.none<Nat>
+    case Result.ok(number) => Option.some<Nat>(number)
+}
+
+public theorem decodeDecimalEncoded(digits: List<DecimalDigit>):
+    (position: Nat) -> decodeDecimalUnits(List.map(digits, decimalDigitChar), position) == Result.ok<List<DecimalDigit>, ParseError>(digits) by proof {
+    @induct(digits) {
+        case List.nil => { @intro(position) @exact(refl) }
+        case List.cons(head, tail) with ih => {
+            @intro(position)
+            @rewrite(charDecimalDigitEncoded(head))
+            @rewrite(ih(Succ(position)))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem finishDecimalNonempty(digits: List<DecimalDigit>, present: List.isEmpty(digits) == false):
+    finishDecimalNat(digits) == Result.ok<Nat, ParseError>(decimalValue(digits)) by proof {
+    when (digits) {
+        case List.nil => { @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) => { @intro(present) @exact(refl) }
+    }
+}
+
+public theorem decimalResultOkInjective<A: Type>(left: A, right: A,
+    path: Result.ok<A, ParseError>(left) == Result.ok<A, ParseError>(right)): left == right by proof {
+    @exact(congrArg({ result: Result<A, ParseError> -> Result.getOrElse(result, { _: ParseError -> left }) },
+        Result.ok<A, ParseError>(left), Result.ok<A, ParseError>(right), path))
+}
+
+public theorem decodeDecimalChoiceSound(head: Char, tail: List<Char>, position: Nat,
+    choice: Option<DecimalDigit>, rest: Result<List<DecimalDigit>, ParseError>, digits: List<DecimalDigit>,
+    read: charDecimalDigit(head) == choice,
+    decoded: decodeDecimalUnits(tail, Succ(position)) == rest,
+    tailSound: (items: List<DecimalDigit>) -> decodeDecimalUnits(tail, Succ(position)) == Result.ok<List<DecimalDigit>, ParseError>(items) -> tail == List.map(items, decimalDigitChar),
+    found: decodeDecimalChoice(choice, ParseError.invalidDigit(position, head), rest) == Result.ok<List<DecimalDigit>, ParseError>(digits)):
+    List.cons<Char>(head, tail) == List.map(digits, decimalDigitChar) by proof {
+    when (choice) {
+        case Option.none => { @intro(read) @intro(found) when (found) {} }
+        case Option.some(digit) => {
+            @intro(read)
+            when (rest) {
+                case Result.err(error) => { @intro(decoded) @intro(found) when (found) {} }
+                case Result.ok(items) => {
+                    @intro(decoded) @intro(found)
+                    @have(same, List.cons<DecimalDigit>(digit, items) == digits) {
+                        @exact(decimalResultOkInjective(List.cons<DecimalDigit>(digit, items), digits, found))
+                    }
+                    @rewriteBack(same)
+                    @rewrite(charDecimalDigitSound(head, digit, read))
+                    @rewrite(tailSound(items, decoded))
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+public theorem decodeDecimalSound(units: List<Char>):
+    (position: Nat) -> (digits: List<DecimalDigit>) ->
+    decodeDecimalUnits(units, position) == Result.ok<List<DecimalDigit>, ParseError>(digits) ->
+    units == List.map(digits, decimalDigitChar) by proof {
+    @induct(units) {
+        case List.nil => {
+            @intro(position) @intro(digits) @intro(found)
+            @have(same, List.nil<DecimalDigit> == digits) {
+                @exact(decimalResultOkInjective(List.nil<DecimalDigit>, digits, found))
+            }
+            @rewriteBack(same)
+            @exact(refl)
+        }
+        case List.cons(head, tail) with ih => {
+            @intro(position) @intro(digits) @intro(found)
+            @exact(decodeDecimalChoiceSound(head, tail, position, charDecimalDigit(head), decodeDecimalUnits(tail, Succ(position)), digits,
+                eqRefl(charDecimalDigit(head)), eqRefl(decodeDecimalUnits(tail, Succ(position))), ih(Succ(position)), found))
+        }
+    }
+}
+
+// The specification records all input code units, a nonempty digit sequence and its positional value.
+public inductive class DecimalText<units: List<Char>, number: Nat>(
+    digits: List<DecimalDigit>,
+    encoded: units == List.map(digits, decimalDigitChar),
+    present: List.isEmpty(digits) == false,
+    numeric: decimalValue(digits) == number
+): Prop
+
+public theorem finishDecimalSound(digits: List<DecimalDigit>, number: Nat,
+    found: finishDecimalNat(digits) == Result.ok<Nat, ParseError>(number)):
+    And<List.isEmpty(digits) == false, decimalValue(digits) == number> by proof {
+    when (digits) {
+        case List.nil => { @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) => {
+            @intro(found)
+            @exact(And(eqRefl(false), decimalResultOkInjective(decimalValue(List.cons<DecimalDigit>(head, tail)), number, found)))
+        }
+    }
+}
+
+public theorem finishDecodedSound(value: String, decoded: Result<List<DecimalDigit>, ParseError>, number: Nat,
+    source: decodeDecimalUnits(value.units, Zero) == decoded,
+    found: finishDecodedNat(decoded) == Result.ok<Nat, ParseError>(number)):
+    DecimalText<value.units, number> by proof {
+    when (decoded) {
+        case Result.err(error) => { @intro(source) @intro(impossible) when (impossible) {} }
+        case Result.ok(digits) => {
+            @intro(source) @intro(found)
+            @have(finished, finishDecimalNat(digits) == Result.ok<Nat, ParseError>(number)) {
+                @rewriteBack(finishDecodedNatOk(digits)) @exact(found)
+            }
+            @destruct(finishDecimalSound(digits, number, finished), And(present, numeric))
+            @exact(DecimalText<value.units, number>(digits, decodeDecimalSound(value.units, Zero, digits, source), present, numeric))
+        }
+    }
+}
+
+public theorem textParseNatSound(value: String, number: Nat, found: textParseNat(value) == Result.ok<Nat, ParseError>(number)):
+    DecimalText<value.units, number> by proof {
+    @exact(finishDecodedSound(value, decodeDecimalUnits(value.units, Zero), number,
+        eqRefl(decodeDecimalUnits(value.units, Zero)), found))
+}
+
+public theorem textParseNatComplete(value: String, number: Nat, valid: DecimalText<value.units, number>):
+    textParseNat(value) == Result.ok<Nat, ParseError>(number) by proof {
+    @destruct(valid, DecimalText(digits, encoded, present, numeric))
+    @rewrite(encoded)
+    @rewrite(decodeDecimalEncoded(digits, Zero))
+    @rewrite(finishDecodedNatOk(digits))
+    @rewrite(finishDecimalNonempty(digits, present))
+    @rewrite(numeric)
+    @exact(refl)
+}
+
+public fun <A: Type> decimalErrorOf(result: Result<A, ParseError>, fallback: ParseError): ParseError = when (result) {
+    case Result.ok(value) => fallback
+    case Result.err(error) => error
+}
+
+public theorem decimalResultErrInjective<A: Type>(left: ParseError, right: ParseError,
+    path: Result.err<A, ParseError>(left) == Result.err<A, ParseError>(right)): left == right by proof {
+    @exact(congrArg({ result: Result<A, ParseError> -> decimalErrorOf(result, left) },
+        Result.err<A, ParseError>(left), Result.err<A, ParseError>(right), path))
+}
+
+// A failure path consists of a prefix of actual decimal characters and the first non-digit.
+public inductive class DecimalDecodeFailure<units: List<Char>, position: Nat, error: ParseError>: Prop {
+    case here(head: Char, tail: List<Char>, at: Nat,
+        rejected: charDecimalDigit(head) == Option.none<DecimalDigit>):
+        DecimalDecodeFailure<List.cons<Char>(head, tail), at, ParseError.invalidDigit(at, head)>
+    case later(digit: DecimalDigit, tail: List<Char>, at: Nat, error: ParseError,
+        next: DecimalDecodeFailure<tail, Succ(at), error>):
+        DecimalDecodeFailure<List.cons<Char>(decimalDigitChar(digit), tail), at, error>
+}
+
+public theorem decodeDecimalChoiceFailure(head: Char, tail: List<Char>, position: Nat,
+    choice: Option<DecimalDigit>, rest: Result<List<DecimalDigit>, ParseError>, error: ParseError,
+    read: charDecimalDigit(head) == choice,
+    decoded: decodeDecimalUnits(tail, Succ(position)) == rest,
+    tailFailure: (failure: ParseError) -> decodeDecimalUnits(tail, Succ(position)) == Result.err<List<DecimalDigit>, ParseError>(failure) -> DecimalDecodeFailure<tail, Succ(position), failure>,
+    found: decodeDecimalChoice(choice, ParseError.invalidDigit(position, head), rest) == Result.err<List<DecimalDigit>, ParseError>(error)):
+    DecimalDecodeFailure<List.cons<Char>(head, tail), position, error> by proof {
+    when (choice) {
+        case Option.none => {
+            @intro(read) @intro(found)
+            @have(same, ParseError.invalidDigit(position, head) == error) {
+                @exact(decimalResultErrInjective<List<DecimalDigit>>(ParseError.invalidDigit(position, head), error, found))
+            }
+            @rewriteBack(same)
+            @exact(DecimalDecodeFailure.here(head, tail, position, read))
+        }
+        case Option.some(digit) => {
+            @intro(read)
+            when (rest) {
+                case Result.err(failure) => {
+                    @intro(decoded) @intro(found)
+                    @have(same, failure == error) {
+                        @exact(decimalResultErrInjective<List<DecimalDigit>>(failure, error, found))
+                    }
+                    @rewriteBack(same)
+                    @rewrite(charDecimalDigitSound(head, digit, read))
+                    @exact(DecimalDecodeFailure.later(digit, tail, position, failure, tailFailure(failure, decoded)))
+                }
+                case Result.ok(items) => { @intro(decoded) @intro(impossible) when (impossible) {} }
+            }
+        }
+    }
+}
+
+public theorem decodeDecimalFailureSound(units: List<Char>):
+    (position: Nat) -> (error: ParseError) -> decodeDecimalUnits(units, position) == Result.err<List<DecimalDigit>, ParseError>(error) ->
+    DecimalDecodeFailure<units, position, error> by proof {
+    @induct(units) {
+        case List.nil => { @intro(position) @intro(error) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(position) @intro(error) @intro(found)
+            @exact(decodeDecimalChoiceFailure(head, tail, position, charDecimalDigit(head), decodeDecimalUnits(tail, Succ(position)), error,
+                eqRefl(charDecimalDigit(head)), eqRefl(decodeDecimalUnits(tail, Succ(position))), ih(Succ(position)), found))
+        }
+    }
+}
+
+public theorem decodeDecimalFailureComplete(units: List<Char>, position: Nat, error: ParseError,
+    failure: DecimalDecodeFailure<units, position, error>):
+    decodeDecimalUnits(units, position) == Result.err<List<DecimalDigit>, ParseError>(error) by proof {
+    @induct(failure) {
+        case DecimalDecodeFailure.here(head, tail, at, rejected) => {
+            @rewrite(rejected)
+            @exact(refl)
+        }
+        case DecimalDecodeFailure.later(digit, tail, at, error, next) with ih => {
+            @rewrite(charDecimalDigitEncoded(digit))
+            @rewrite(ih)
+            @exact(refl)
+        }
+    }
+}
+
+public inductive class NatParseFailure<units: List<Char>, error: ParseError>: Prop {
+    case empty: NatParseFailure<List.nil<Char>, ParseError.empty>
+    case invalid(units: List<Char>, error: ParseError,
+        failed: DecimalDecodeFailure<units, Zero, error>): NatParseFailure<units, error>
+}
+
+public theorem finishDecimalError(digits: List<DecimalDigit>, error: ParseError,
+    found: finishDecimalNat(digits) == Result.err<Nat, ParseError>(error)):
+    And<digits == List.nil<DecimalDigit>, error == ParseError.empty> by proof {
+    when (digits) {
+        case List.nil => {
+            @intro(found)
+            @exact(And(eqRefl(List.nil<DecimalDigit>),
+                eqSym(ParseError.empty, error, decimalResultErrInjective<Nat>(ParseError.empty, error, found))))
+        }
+        case List.cons(head, tail) => { @intro(impossible) when (impossible) {} }
+    }
+}
+
+public theorem finishDecodedFailure(value: String, decoded: Result<List<DecimalDigit>, ParseError>, error: ParseError,
+    source: decodeDecimalUnits(value.units, Zero) == decoded,
+    found: finishDecodedNat(decoded) == Result.err<Nat, ParseError>(error)):
+    NatParseFailure<value.units, error> by proof {
+    when (decoded) {
+        case Result.err(failure) => {
+            @intro(source) @intro(found)
+            @have(same, failure == error) { @exact(decimalResultErrInjective<Nat>(failure, error, found)) }
+            @rewriteBack(same)
+            @exact(NatParseFailure.invalid(value.units, failure, decodeDecimalFailureSound(value.units, Zero, failure, source)))
+        }
+        case Result.ok(digits) => {
+            @intro(source) @intro(found)
+            @have(finished, finishDecimalNat(digits) == Result.err<Nat, ParseError>(error)) {
+                @rewriteBack(finishDecodedNatOk(digits)) @exact(found)
+            }
+            @destruct(finishDecimalError(digits, error, finished), And(empty, same))
+            @have(encoded, value.units == List.map(digits, decimalDigitChar)) {
+                @exact(decodeDecimalSound(value.units, Zero, digits, source))
+            }
+            @rewrite(encoded)
+            @rewrite(empty)
+            @rewrite(same)
+            @exact(NatParseFailure.empty)
+        }
+    }
+}
+
+public theorem textParseNatFailureSound(value: String, error: ParseError, found: textParseNat(value) == Result.err<Nat, ParseError>(error)):
+    NatParseFailure<value.units, error> by proof {
+    @exact(finishDecodedFailure(value, decodeDecimalUnits(value.units, Zero), error,
+        eqRefl(decodeDecimalUnits(value.units, Zero)), found))
+}
+
+public theorem textParseUnitsFailureComplete(units: List<Char>, error: ParseError,
+    failure: NatParseFailure<units, error>): textParseNat(String(units)) == Result.err<Nat, ParseError>(error) by proof {
+    when (failure) {
+        case NatParseFailure.empty => @exact(refl)
+        case NatParseFailure.invalid(items, failure, path) => {
+            @rewrite(decodeDecimalFailureComplete(items, Zero, failure, path))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem textParseNatFailureComplete(value: String, error: ParseError, failure: NatParseFailure<value.units, error>):
+    textParseNat(value) == Result.err<Nat, ParseError>(error) by proof {
+    @exact(eqTrans(textParseNat(value), textParseNat(String(value.units)), Result.err<Nat, ParseError>(error),
+        congrArg(textParseNat, value, String(value.units), eqSym(String(value.units), value, textUnitsReconstruct(value))),
+        textParseUnitsFailureComplete(value.units, error, failure)))
+}
+
+public theorem textToNatOrNoneSuccess(value: String, number: Nat,
+    parsed: textParseNat(value) == Result.ok<Nat, ParseError>(number)):
+    textToNatOrNone(value) == Option.some<Nat>(number) by proof {
+    @rewrite(parsed)
+    @exact(refl)
+}
+
+public theorem textToNatOrNoneFailure(value: String, error: ParseError,
+    parsed: textParseNat(value) == Result.err<Nat, ParseError>(error)):
+    textToNatOrNone(value) == Option.none<Nat> by proof {
+    @rewrite(parsed)
+    @exact(refl)
+}

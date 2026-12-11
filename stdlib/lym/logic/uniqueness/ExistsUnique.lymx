@@ -1,0 +1,76 @@
+package lym.logic.uniqueness
+
+import lym.logic.*
+import lym.core.*
+
+universe u
+
+// A proposition about a unique value, not a computational choice operation.
+public type ExistsUnique(A: Sort u, P: A -> Prop) =
+    Exists<A, { x: A -> And<P(x), ((y: A) -> P(y) -> y == x)> }>
+
+public theorem ExistsUnique.intro<A: Sort u>(P: A -> Prop, value: A, property: P(value),
+    unique: (other: A) -> P(other) -> other == value): ExistsUnique<A, P> by proof {
+    @exact(Exists(value, And(property, unique)))
+}
+
+public theorem ExistsUnique.elim<A: Sort u>(P: A -> Prop, Q: Prop, witness: ExistsUnique<A, P>,
+    each: (x: A) -> P(x) -> ((y: A) -> P(y) -> y == x) -> Q): Q by proof {
+    @destruct(witness, Exists(value, And(property, unique)))
+    @exact(each(value, property, unique))
+}
+
+public theorem existsUnique_of_exists_of_unique<A: Sort u>(P: A -> Prop, witness: Exists<A, P>,
+    unique: (left: A) -> (right: A) -> P(left) -> P(right) -> left == right): ExistsUnique<A, P> by proof {
+    @destruct(witness, Exists(value, property))
+    @exact(ExistsUnique.intro(P, value, property, { other: A, h: P(other) -> unique(other, value, h, property) }))
+}
+
+public theorem ExistsUnique.exists<A: Sort u>(P: A -> Prop, witness: ExistsUnique<A, P>): Exists<A, P> by proof {
+    @destruct(witness, Exists(value, And(property, unique)))
+    @exact(Exists(value, property))
+}
+
+public theorem ExistsUnique.unique<A: Sort u>(P: A -> Prop, witness: ExistsUnique<A, P>,
+    left: A, right: A, leftProperty: P(left), rightProperty: P(right)): left == right by proof {
+    @destruct(witness, Exists(value, And(property, unique)))
+    @exact(eqTrans(left, value, right, unique(left, leftProperty), eqSym(right, value, unique(right, rightProperty))))
+}
+
+public theorem existsUnique_congr<A: Sort u>(P: A -> Prop, Q: A -> Prop,
+    same: (x: A) -> Iff<P(x), Q(x)>): Iff<ExistsUnique<A, P>, ExistsUnique<A, Q>> by proof {
+    @have(forward, ExistsUnique<A, P> -> ExistsUnique<A, Q>) {
+        @intro(Exists(value, And(property, unique)))
+        @destruct(same(value), And(toQ, toP))
+        @have(uniqueQ, (other: A) -> Q(other) -> other == value) {
+            @intro(other) @intro(h)
+            @destruct(same(other), And(toOtherQ, toOtherP))
+            @exact(unique(other, toOtherP(h)))
+        }
+        @exact(ExistsUnique.intro(Q, value, toQ(property), uniqueQ))
+    }
+    @have(backward, ExistsUnique<A, Q> -> ExistsUnique<A, P>) {
+        @intro(Exists(value, And(property, unique)))
+        @destruct(same(value), And(toQ, toP))
+        @have(uniqueP, (other: A) -> P(other) -> other == value) {
+            @intro(other) @intro(h)
+            @destruct(same(other), And(toOtherQ, toOtherP))
+            @exact(unique(other, toOtherQ(h)))
+        }
+        @exact(ExistsUnique.intro(P, value, toP(property), uniqueP))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem existsUnique_eq<A: Sort u>(value: A): ExistsUnique<A, { x: A -> x == value }> by proof {
+    @exact(ExistsUnique.intro({ x: A -> x == value }, value, eqRefl(value), { x: A, same: x == value -> same }))
+}
+
+public theorem existsUnique_eq'<A: Sort u>(value: A): ExistsUnique<A, { x: A -> value == x }> by proof {
+    @exact(ExistsUnique.intro({ x: A -> value == x }, value, eqRefl(value), { x: A, same: value == x -> eqSym(value, x, same) }))
+}
+
+public theorem existsUnique_false<A: Sort u>(): Not<ExistsUnique<A, { x: A -> False }>> by proof {
+    @intro(Exists(value, And(impossible, unique)))
+    @exact(impossible)
+}

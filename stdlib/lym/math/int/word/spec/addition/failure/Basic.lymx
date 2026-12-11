@@ -1,0 +1,34 @@
+package lym.math.int.word.spec.addition.failure
+
+import lym.collections.*
+import lym.core.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.addition.*
+import lym.math.int.word.spec.conversion.failure.*
+import lym.core.Nat.Succ
+
+private theorem wordCheckedFromWideErrorBound<width: Nat>(wide: SignedWord<Succ(width)>,
+    checked: Result<SignedWord<width>, WordRangeFailure>, expected: Int, error: WordRangeFailure,
+    same: wordNarrowOne(wide) == checked, exact: wordInteger(wide) == expected):
+    checked == Result.err<SignedWord<width>, WordRangeFailure>(error) -> wordNarrowErrorBound(width, error, expected) by proof {
+    @intro(rejected)
+    @rewriteBack(exact)
+    @exact(wordNarrowOneErrorBoundSound(wide, error,
+        eqTrans(wordNarrowOne(wide), checked, Result.err<SignedWord<width>, WordRangeFailure>(error), same, rejected)))
+}
+
+public theorem wordAddCheckedErrorBound<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, error: WordRangeFailure):
+    wordAddChecked(left, right) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowErrorBound(width, error, intAdd(wordInteger(left), wordInteger(right))) by proof {
+    @exact(wordCheckedFromWideErrorBound(wordAddWide(left, right), wordAddChecked(left, right),
+        intAdd(wordInteger(left), wordInteger(right)), error, wordAddCheckedSpec(left, right), wordAddWideExact(left, right)))
+}
+
+public theorem wordSubCheckedErrorBound<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, error: WordRangeFailure):
+    wordSubChecked(left, right) == Result.err<SignedWord<width>, WordRangeFailure>(error) ->
+    wordNarrowErrorBound(width, error, intSub(wordInteger(left), wordInteger(right))) by proof {
+    @exact(wordCheckedFromWideErrorBound(wordSubWide(left, right), wordSubChecked(left, right),
+        intSub(wordInteger(left), wordInteger(right)), error, wordSubCheckedSpec(left, right), wordSubWideExact(left, right)))
+}

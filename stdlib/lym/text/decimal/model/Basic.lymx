@@ -1,0 +1,100 @@
+package lym.text.decimal.model
+
+import lym.collections.reverse.*
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.search.*
+import lym.math.nat.*
+import lym.text.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public inductive class DecimalDigit: Type {
+    case zero: DecimalDigit
+    case one: DecimalDigit
+    case two: DecimalDigit
+    case three: DecimalDigit
+    case four: DecimalDigit
+    case five: DecimalDigit
+    case six: DecimalDigit
+    case seven: DecimalDigit
+    case eight: DecimalDigit
+    case nine: DecimalDigit
+}
+
+public val decimalTen: Nat #transparent = Succ(Succ(Succ(Succ(Succ(Succ(Succ(Succ(Succ(Succ(Zero))))))))))
+
+public fun decimalDigitValue(digit: DecimalDigit): Nat #transparent = when (digit) {
+    case DecimalDigit.zero => Zero
+    case DecimalDigit.one => Succ(Zero)
+    case DecimalDigit.two => Succ(Succ(Zero))
+    case DecimalDigit.three => Succ(Succ(Succ(Zero)))
+    case DecimalDigit.four => Succ(Succ(Succ(Succ(Zero))))
+    case DecimalDigit.five => Succ(Succ(Succ(Succ(Succ(Zero)))))
+    case DecimalDigit.six => Succ(Succ(Succ(Succ(Succ(Succ(Zero))))))
+    case DecimalDigit.seven => Succ(Succ(Succ(Succ(Succ(Succ(Succ(Zero)))))))
+    case DecimalDigit.eight => Succ(Succ(Succ(Succ(Succ(Succ(Succ(Succ(Zero))))))))
+    case DecimalDigit.nine => Succ(Succ(Succ(Succ(Succ(Succ(Succ(Succ(Succ(Zero)))))))))
+}
+
+public fun decimalDigitChar(digit: DecimalDigit): Char #transparent = when (digit) {
+    case DecimalDigit.zero => '0'
+    case DecimalDigit.one => '1'
+    case DecimalDigit.two => '2'
+    case DecimalDigit.three => '3'
+    case DecimalDigit.four => '4'
+    case DecimalDigit.five => '5'
+    case DecimalDigit.six => '6'
+    case DecimalDigit.seven => '7'
+    case DecimalDigit.eight => '8'
+    case DecimalDigit.nine => '9'
+}
+
+public val decimalDigits: List<DecimalDigit> #transparent = List.cons<DecimalDigit>(DecimalDigit.zero, List.cons<DecimalDigit>(DecimalDigit.one, List.cons<DecimalDigit>(DecimalDigit.two, List.cons<DecimalDigit>(DecimalDigit.three, List.cons<DecimalDigit>(DecimalDigit.four, List.cons<DecimalDigit>(DecimalDigit.five, List.cons<DecimalDigit>(DecimalDigit.six, List.cons<DecimalDigit>(DecimalDigit.seven, List.cons<DecimalDigit>(DecimalDigit.eight, List.cons<DecimalDigit>(DecimalDigit.nine, List.nil<DecimalDigit>))))))))))
+
+public fun charDecimalDigit(value: Char): Option<DecimalDigit> #transparent =
+    listFind(decimalDigits, { digit: DecimalDigit -> charEqual(value, decimalDigitChar(digit)) })
+
+public theorem charDecimalDigitEncoded(digit: DecimalDigit):
+    charDecimalDigit(decimalDigitChar(digit)) == Option.some<DecimalDigit>(digit) by proof {
+    when (digit) {
+        case DecimalDigit.zero => @exact(refl)
+        case DecimalDigit.one => @exact(refl)
+        case DecimalDigit.two => @exact(refl)
+        case DecimalDigit.three => @exact(refl)
+        case DecimalDigit.four => @exact(refl)
+        case DecimalDigit.five => @exact(refl)
+        case DecimalDigit.six => @exact(refl)
+        case DecimalDigit.seven => @exact(refl)
+        case DecimalDigit.eight => @exact(refl)
+        case DecimalDigit.nine => @exact(refl)
+    }
+}
+
+public theorem charDecimalDigitSound(value: Char, digit: DecimalDigit,
+    found: charDecimalDigit(value) == Option.some<DecimalDigit>(digit)): value == decimalDigitChar(digit) by proof {
+    @destruct(listFindSound(decimalDigits, { item: DecimalDigit -> charEqual(value, decimalDigitChar(item)) }, digit, found), And(member, matched))
+    @exact(charEqualSound(value, decimalDigitChar(digit), matched))
+}
+
+public fun decimalLittleValue(digits: List<DecimalDigit>): Nat #transparent = when (digits) {
+    case List.nil => Zero
+    case List.cons(head, tail) => plus(decimalDigitValue(head), times(decimalTen, decimalLittleValue(tail)))
+}
+
+public fun decimalValue(digits: List<DecimalDigit>): Nat #transparent = decimalLittleValue(listReverse(digits))
+
+public theorem charDecimalDigitRejected(value: Char, rejected: charDecimalDigit(value) == Option.none<DecimalDigit>):
+    (digit: DecimalDigit) -> Not<value == decimalDigitChar(digit)> by proof {
+    @intro(digit) @intro(same)
+    @have(matched, charDecimalDigit(value) == Option.some<DecimalDigit>(digit)) {
+        @exact(eqTrans(charDecimalDigit(value), charDecimalDigit(decimalDigitChar(digit)), Option.some<DecimalDigit>(digit),
+            congrArg(charDecimalDigit, value, decimalDigitChar(digit), same), charDecimalDigitEncoded(digit)))
+    }
+    @have(impossible, Option.none<DecimalDigit> == Option.some<DecimalDigit>(digit)) {
+        @exact(eqTrans(Option.none<DecimalDigit>, charDecimalDigit(value), Option.some<DecimalDigit>(digit),
+            eqSym(charDecimalDigit(value), Option.none<DecimalDigit>, rejected), matched))
+    }
+    when (impossible) {}
+}

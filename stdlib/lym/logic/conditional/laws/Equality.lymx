@@ -1,0 +1,168 @@
+package lym.logic.conditional.laws
+import lym.logic.decidable.*
+
+import lym.core.*
+import lym.logic.*
+
+universe u
+
+public theorem dite_eq_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: Not<P> -> A, value: A):
+    Iff<dite(P, decision, yes, no) == value, Or<Exists<P, { h: P -> yes(h) == value }>, Exists<Not<P>, { h: Not<P> -> no(h) == value }>>> by proof {
+    @exact(dite_property_iff_or(P, decision, yes, no, { result: A -> result == value }))
+}
+
+public theorem ite_eq_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A, value: A):
+    Iff<ite(P, decision, yes, no) == value, Or<And<P, yes == value>, And<Not<P>, no == value>>> by proof {
+    @exact(ite_property_iff_or(P, decision, yes, no, { result: A -> result == value }))
+}
+
+public theorem eq_ite_iff<A: Sort u>(P: Prop, decision: Decidable<P>, value: A, yes: A, no: A):
+    Iff<value == ite(P, decision, yes, no), Or<And<P, value == yes>, And<Not<P>, value == no>>> by proof {
+    @exact(ite_property_iff_or(P, decision, yes, no, { result: A -> value == result }))
+}
+
+public theorem dite_eq_iff'<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: Not<P> -> A, value: A):
+    Iff<dite(P, decision, yes, no) == value, And<(h: P) -> yes(h) == value, (h: Not<P>) -> no(h) == value>> by proof {
+    @exact(dite_property_iff_and(P, decision, yes, no, { result: A -> result == value }))
+}
+
+public theorem ite_eq_iff'<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A, value: A):
+    Iff<ite(P, decision, yes, no) == value, And<P -> yes == value, Not<P> -> no == value>> by proof {
+    @exact(dite_eq_iff'(P, decision, { h: P -> yes }, { h: Not<P> -> no }, value))
+}
+
+public theorem dite_ne_left_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: Not<P> -> A):
+    Iff<Not<dite(P, decision, { h: P -> yes }, no) == yes>, Exists<Not<P>, { h: Not<P> -> Not<yes == no(h)> }>> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => {
+            @have(forward, Not<yes == yes> -> Exists<Not<P>, { h: Not<P> -> Not<yes == no(h)> }>) {
+                @intro(different) @have(impossible, False) { @exact(different(eqRefl(yes))) } when (impossible) {}
+            }
+            @have(backward, Exists<Not<P>, { h: Not<P> -> Not<yes == no(h)> }> -> Not<yes == yes>) {
+                @intro(Exists(refutation, different)) @have(impossible, False) { @exact(refutation(proof)) } when (impossible) {}
+            }
+            @exact(And(forward, backward))
+        }
+        case Decidable.isFalse(refutation) => {
+            @have(forward, Not<no(refutation) == yes> -> Exists<Not<P>, { h: Not<P> -> Not<yes == no(h)> }>) {
+                @intro(different) @exact(Exists(refutation, { same: yes == no(refutation) -> different(eqSym(yes, no(refutation), same)) }))
+            }
+            @have(backward, Exists<Not<P>, { h: Not<P> -> Not<yes == no(h)> }> -> Not<no(refutation) == yes>) {
+                @intro(Exists(other, different)) @intro(same) @exact(different(eqSym(no(refutation), yes, same)))
+            }
+            @exact(And(forward, backward))
+        }
+    }
+}
+
+public theorem dite_ne_right_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: A):
+    Iff<Not<dite(P, decision, yes, { h: Not<P> -> no }) == no>, Exists<P, { h: P -> Not<yes(h) == no> }>> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => {
+            @have(forward, Not<yes(proof) == no> -> Exists<P, { h: P -> Not<yes(h) == no> }>) {
+                @intro(different) @exact(Exists(proof, different))
+            }
+            @have(backward, Exists<P, { h: P -> Not<yes(h) == no> }> -> Not<yes(proof) == no>) {
+                @intro(Exists(other, different)) @exact(different)
+            }
+            @exact(And(forward, backward))
+        }
+        case Decidable.isFalse(refutation) => {
+            @have(forward, Not<no == no> -> Exists<P, { h: P -> Not<yes(h) == no> }>) {
+                @intro(different) @have(impossible, False) { @exact(different(eqRefl(no))) } when (impossible) {}
+            }
+            @have(backward, Exists<P, { h: P -> Not<yes(h) == no> }> -> Not<no == no>) {
+                @intro(Exists(proof, different)) @have(impossible, False) { @exact(refutation(proof)) } when (impossible) {}
+            }
+            @exact(And(forward, backward))
+        }
+    }
+}
+
+public theorem ite_ne_left_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A):
+    Iff<Not<ite(P, decision, yes, no) == yes>, And<Not<P>, Not<yes == no>>> by proof {
+    @destruct(dite_ne_left_iff(P, decision, yes, { h: Not<P> -> no }), And(toExists, fromExists))
+    @have(forward, Not<ite(P, decision, yes, no) == yes> -> And<Not<P>, Not<yes == no>>) {
+        @intro(different) @destruct(toExists(different), Exists(refutation, unequal)) @exact(And(refutation, unequal))
+    }
+    @have(backward, And<Not<P>, Not<yes == no>> -> Not<ite(P, decision, yes, no) == yes>) {
+        @intro(And(refutation, unequal)) @exact(fromExists(Exists(refutation, unequal)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem ite_ne_right_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A):
+    Iff<Not<ite(P, decision, yes, no) == no>, And<P, Not<yes == no>>> by proof {
+    @destruct(dite_ne_right_iff(P, decision, { h: P -> yes }, no), And(toExists, fromExists))
+    @have(forward, Not<ite(P, decision, yes, no) == no> -> And<P, Not<yes == no>>) {
+        @intro(different) @destruct(toExists(different), Exists(proof, unequal)) @exact(And(proof, unequal))
+    }
+    @have(backward, And<P, Not<yes == no>> -> Not<ite(P, decision, yes, no) == no>) {
+        @intro(And(proof, unequal)) @exact(fromExists(Exists(proof, unequal)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem Ne.dite_eq_left_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: Not<P> -> A,
+    different: (h: Not<P>) -> Not<yes == no(h)>): Iff<dite(P, decision, { h: P -> yes }, no) == yes, P> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => @exact(And({ same: yes == yes -> proof }, { h: P -> eqRefl(yes) }))
+        case Decidable.isFalse(refutation) => {
+            @have(forward, no(refutation) == yes -> P) {
+                @intro(same) @have(impossible, False) { @exact(different(refutation, eqSym(no(refutation), yes, same))) } when (impossible) {}
+            }
+            @exact(And(forward, { proof: P -> falseElim<no(refutation) == yes>(refutation(proof)) }))
+        }
+    }
+}
+
+public theorem Ne.dite_eq_right_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: A,
+    different: (h: P) -> Not<yes(h) == no>): Iff<dite(P, decision, yes, { h: Not<P> -> no }) == no, Not<P>> by proof {
+    when (decision) {
+        case Decidable.isTrue(proof) => {
+            @have(forward, yes(proof) == no -> Not<P>) {
+                @intro(same) @have(impossible, False) { @exact(different(proof, same)) } when (impossible) {}
+            }
+            @exact(And(forward, { refutation: Not<P> -> falseElim<yes(proof) == no>(refutation(proof)) }))
+        }
+        case Decidable.isFalse(refutation) => @exact(And({ same: no == no -> refutation }, { h: Not<P> -> eqRefl(no) }))
+    }
+}
+
+public theorem Ne.ite_eq_left_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A, different: Not<yes == no>):
+    Iff<ite(P, decision, yes, no) == yes, P> by proof {
+    @exact(Ne.dite_eq_left_iff(P, decision, yes, { h: Not<P> -> no }, { h: Not<P> -> different }))
+}
+
+public theorem Ne.ite_eq_right_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A, different: Not<yes == no>):
+    Iff<ite(P, decision, yes, no) == no, Not<P>> by proof {
+    @exact(Ne.dite_eq_right_iff(P, decision, { h: P -> yes }, no, { h: P -> different }))
+}
+
+public theorem Ne.dite_ne_left_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: Not<P> -> A,
+    different: (h: Not<P>) -> Not<yes == no(h)>): Iff<Not<dite(P, decision, { h: P -> yes }, no) == yes>, Not<P>> by proof {
+    @destruct(dite_ne_left_iff(P, decision, yes, no), And(toExists, fromExists))
+    @have(forward, Not<dite(P, decision, { h: P -> yes }, no) == yes> -> Not<P>) {
+        @intro(unequal) @destruct(toExists(unequal), Exists(refutation, witness)) @exact(refutation)
+    }
+    @exact(And(forward, { refutation: Not<P> -> fromExists(Exists(refutation, different(refutation))) }))
+}
+
+public theorem Ne.dite_ne_right_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: P -> A, no: A,
+    different: (h: P) -> Not<yes(h) == no>): Iff<Not<dite(P, decision, yes, { h: Not<P> -> no }) == no>, P> by proof {
+    @destruct(dite_ne_right_iff(P, decision, yes, no), And(toExists, fromExists))
+    @have(forward, Not<dite(P, decision, yes, { h: Not<P> -> no }) == no> -> P) {
+        @intro(unequal) @destruct(toExists(unequal), Exists(proof, witness)) @exact(proof)
+    }
+    @exact(And(forward, { proof: P -> fromExists(Exists(proof, different(proof))) }))
+}
+
+public theorem Ne.ite_ne_left_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A, different: Not<yes == no>):
+    Iff<Not<ite(P, decision, yes, no) == yes>, Not<P>> by proof {
+    @exact(Ne.dite_ne_left_iff(P, decision, yes, { h: Not<P> -> no }, { h: Not<P> -> different }))
+}
+
+public theorem Ne.ite_ne_right_iff<A: Sort u>(P: Prop, decision: Decidable<P>, yes: A, no: A, different: Not<yes == no>):
+    Iff<Not<ite(P, decision, yes, no) == no>, P> by proof {
+    @exact(Ne.dite_ne_right_iff(P, decision, { h: P -> yes }, no, { h: P -> different }))
+}

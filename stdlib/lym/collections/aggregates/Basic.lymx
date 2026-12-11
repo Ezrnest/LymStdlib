@@ -1,0 +1,185 @@
+package lym.collections.aggregates
+
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.collections.*
+import lym.collections.search.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.math.nat.compare.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+universe u
+
+// Completeness gives both positions and every value in the half-open interval.
+public theorem natRangeFromComplete(count: Nat): (start: Nat) -> (index: Nat) ->
+    natLe(Succ(index), count) -> listAtValue(natRangeFrom(start, count), index, plus(start, index)) by proof {
+    @induct(count) {
+        case Zero => { @intro(start) @intro(index) @intro(impossible) when (impossible) {} }
+        case Succ(previous) with ih => {
+            @intro(start) @intro(index) when (index) {
+                case Zero => { @intro(valid) @rewrite(plusZeroRight(start)) @exact(refl) }
+                case Succ(previousIndex) => { @intro(valid) @rewrite(plusSuccRight(start, previousIndex)) @exact(ih(Succ(start), previousIndex, valid)) }
+            }
+        }
+    }
+}
+
+public theorem natRangeComplete(start: Nat, end: Nat, index: Nat,
+    valid: natLe(Succ(index), minus(end, start))):
+    listAtValue(natRangeValues(start, end), index, plus(start, index)) by proof {
+    @exact(natRangeFromComplete(minus(end, start), start, index, valid))
+}
+
+public theorem listMemberHasPosition<A: Type u>(xs: List<A>):
+    (value: A) -> listMember(xs, value) -> Exists<Nat, { index: Nat -> listAtValue(xs, index, value) }> by proof {
+    @induct(xs) {
+        case List.nil => { @intro(value) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(value) @intro(member) when (member) {
+                case Or.inl(same) => @exact(Exists(Zero, same))
+                case Or.inr(inTail) => {
+                    @destruct(ih(value, inTail), Exists(index, at))
+                    @exact(Exists(Succ(index), at))
+                }
+            }
+        }
+    }
+}
+
+private theorem aggregateSelfSuccessor(value: Nat): natLe(value, Succ(value)) by proof {
+    @induct(value) { case Zero => @exact(True.intro); case Succ(previous) with ih => @exact(ih) }
+}
+
+private theorem aggregateNoSuccessorBound(value: Nat): natLe(Succ(value), value) -> False by proof {
+    @induct(value) { case Zero => { @intro(impossible) @exact(impossible) }; case Succ(previous) with ih => @exact(ih) }
+}
+
+private theorem aggregateLowerSplit(start: Nat): (value: Nat) -> natLe(start, value) ->
+    Or<value == start, natLe(Succ(start), value)> by proof {
+    @induct(start) {
+        case Zero => { @intro(value) when (value) {
+            case Zero => { @intro(valid) @exact(Or.inl<Zero == Zero, natLe(Succ(Zero), Zero)>(eqRefl(Zero))) }
+            case Succ(previousValue) => { @intro(valid) @exact(Or.inr<Succ(previousValue) == Zero, natLe(Succ(Zero), Succ(previousValue))>(True.intro)) }
+        } }
+        case Succ(previousStart) with ih => { @intro(value) when (value) {
+            case Zero => { @intro(impossible) when (impossible) {} }
+            case Succ(previousValue) => { @intro(valid) when (ih(previousValue, valid)) {
+                case Or.inl(same) => @exact(Or.inl<Succ(previousValue) == Succ(previousStart), natLe(Succ(Succ(previousStart)), Succ(previousValue))>(congrArg({ n: Nat -> Succ(n) }, previousValue, previousStart, same)))
+                case Or.inr(later) => @exact(Or.inr<Succ(previousValue) == Succ(previousStart), natLe(Succ(Succ(previousStart)), Succ(previousValue))>(later))
+            } }
+        } }
+    }
+}
+
+private theorem aggregateRangeNextEnd(start: Nat, count: Nat): plus(Succ(start), count) == plus(start, Succ(count)) by proof {
+    @exact(eqSym(plus(start, Succ(count)), Succ(plus(start, count)), plusSuccRight(start, count)))
+}
+
+private theorem aggregateRangeFromMember(count: Nat): (start: Nat) -> (value: Nat) ->
+    natLe(start, value) -> natLe(Succ(value), plus(start, count)) -> listMember(natRangeFrom(start, count), value) by proof {
+    @induct(count) {
+        case Zero => { @intro(start) @intro(value) @intro(lower) @intro(upper)
+            @have(upperStart, natLe(Succ(value), start)) { @rewriteBack(plusZeroRight(start)) @exact(upper) }
+            @have(impossible, False) { @exact(aggregateNoSuccessorBound(value, natLeTransitive(Succ(value), start, value, upperStart, lower))) }
+            when (impossible) {}
+        }
+        case Succ(previous) with ih => { @intro(start) @intro(value) @intro(lower) @intro(upper)
+            when (aggregateLowerSplit(start, value, lower)) {
+                case Or.inl(same) => @exact(Or.inl<value == start, listMember(natRangeFrom(Succ(start), previous), value)>(same))
+                case Or.inr(later) => {
+                    @have(nextUpper, natLe(Succ(value), plus(Succ(start), previous))) {
+                        @exact(transport.{1, 0}<Nat>({ last: Nat -> natLe(Succ(value), last) },
+                            plus(start, Succ(previous)), plus(Succ(start), previous),
+                            eqSym(plus(Succ(start), previous), plus(start, Succ(previous)), aggregateRangeNextEnd(start, previous)), upper))
+                    }
+                    @exact(Or.inr<value == start, listMember(natRangeFrom(Succ(start), previous), value)>(ih(Succ(start), value, later, nextUpper)))
+                }
+            }
+        }
+    }
+}
+
+public theorem natRangeMemberIff(start: Nat, end: Nat, value: Nat):
+    Iff<listMember(natRangeValues(start, end), value), And<natLe(start, value), natLe(Succ(value), end)>> by proof {
+    @have(forward, listMember(natRangeValues(start, end), value) -> And<natLe(start, value), natLe(Succ(value), end)>) {
+        @intro(member) @destruct(listMemberHasPosition(natRangeValues(start, end), value, member), Exists(index, at))
+        @exact(natRangeBounds(start, end, index, value, at))
+    }
+    @have(backward, And<natLe(start, value), natLe(Succ(value), end)> -> listMember(natRangeValues(start, end), value)) {
+        @intro(And(lower, upper))
+        @have(startEnd, natLe(start, end)) { @exact(natLeTransitive(start, value, end, lower,
+            natLeTransitive(value, Succ(value), end, aggregateSelfSuccessor(value), upper))) }
+        @have(upperCount, natLe(Succ(value), plus(start, minus(end, start)))) { @rewrite(natAddMinusCancelLeft(start, end, startEnd)) @exact(upper) }
+        @exact(aggregateRangeFromMember(minus(end, start), start, value, lower, upperCount))
+    }
+    @exact(And(forward, backward))
+}
+
+public fun predicateWeight(flag: Bool): Nat = when (flag) { case true => Succ(Zero); case false => Zero }
+
+public theorem listCountFold<A: Type u>(xs: List<A>): (predicate: A -> Bool) -> (initial: Nat) ->
+    List.fold(xs, initial, { total: Nat -> { item: A -> when (predicate(item)) { case true => plus(total, Succ(Zero)); case false => total } } }) ==
+        plus(initial, List.count(xs, predicate)) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(predicate) @intro(initial) @exact(eqSym(plus(initial, Zero), initial, plusZeroRight(initial))) }
+        case List.cons(head, tail) with ih => { @intro(predicate) @intro(initial)
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => { @rewrite(accepted) @rewrite(plusSuccRight(initial, Zero)) @rewrite(plusZeroRight(initial)) @rewrite(ih(predicate, Succ(initial))) @rewrite(plusSuccRight(initial, List.count(tail, predicate))) @exact(refl) }
+                case Or.inr(rejected) => { @rewrite(rejected) @exact(ih(predicate, initial)) }
+            }
+        }
+    }
+}
+
+public theorem listAnyCount<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    List.any(xs, predicate) == natLeBool(Succ(Zero), List.count(xs, predicate)) by proof {
+    @induct(xs) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => { when (boolCases(predicate(head))) {
+            case Or.inl(accepted) => { @rewrite(accepted) @exact(refl) }
+            case Or.inr(rejected) => { @rewrite(rejected) @exact(ih) }
+        } }
+    }
+}
+
+public theorem listAllRejectedCount<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    List.all(xs, predicate) == natEqual(List.count(xs, { item: A -> boolNot(predicate(item)) }), Zero) by proof {
+    @induct(xs) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => { when (boolCases(predicate(head))) {
+            case Or.inl(accepted) => { @rewrite(accepted) @exact(ih) }
+            case Or.inr(rejected) => { @rewrite(rejected) @exact(refl) }
+        } }
+    }
+}
+
+public theorem listCountWeightSum<A: Type u>(xs: List<A>, predicate: A -> Bool):
+    List.count(xs, predicate) == listSum(List.map(xs, { item: A -> predicateWeight(predicate(item)) })) by proof {
+    @induct(xs) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => {
+            @rewrite(listSumCons(predicateWeight(predicate(head)), List.map(tail, { item: A -> predicateWeight(predicate(item)) })))
+            when (boolCases(predicate(head))) {
+                case Or.inl(accepted) => { @rewrite(accepted) @rewriteBack(ih) @exact(refl) }
+                case Or.inr(rejected) => { @rewrite(rejected) @exact(ih) }
+            }
+        }
+    }
+}
+
+
+// Independent right-recursive specification for the left-fold implementation.
+public fun aggregateSumSpec(xs: List<Nat>): Nat = when (xs) {
+    case List.nil => Zero
+    case List.cons(head, tail) => plus(head, aggregateSumSpec(tail))
+}
+
+public theorem listSumRecursive(xs: List<Nat>): listSum(xs) == aggregateSumSpec(xs) by proof {
+    @induct(xs) {
+        case List.nil => @exact(refl)
+        case List.cons(head, tail) with ih => { @rewrite(listSumCons(head, tail)) @rewrite(ih) @exact(refl) }
+    }
+}

@@ -1,0 +1,249 @@
+package lym.math.nat.prime
+
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.math.nat.divisibility.*
+import lym.math.nat.factorial.*
+
+import lym.core.*
+import lym.logic.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public inductive class Prime<value: Nat>(
+    primePred: Nat,
+    valueEq: value == Succ(Succ(primePred)),
+    aboveOne: Lt<Succ(Zero), value>,
+    divisorLaw: (divisor: Nat) -> (proof: Divides<divisor, value>) -> Or<(divisor == Succ(Zero)), (divisor == value)>
+) : Prop
+
+public inductive class PrimeAbove<lower: Nat>(
+    prime: Nat,
+    primeProof: Prime<prime>,
+    ltProof: Lt<lower, prime>
+) : Prop
+
+// Equivalent alias shape now supported by source-level anonymous predicates:
+//
+// public type PrimeAboveAlias(lower: Nat) =
+//     Exists<Nat, { prime: Nat -> And<Prime<prime>, Lt<lower, prime>> }>
+//
+// public theorem packPrimeAboveAlias(
+//     lower: Nat,
+//     prime: Nat,
+//     primeProof: Prime<prime>,
+//     ltProof: Lt<lower, prime>
+// ): PrimeAboveAlias(lower) by proof {
+//     @exact(Exists(prime, And(primeProof, ltProof)))
+// }
+//
+// The checked stdlib keeps PrimeAbove as a primary-constructor witness as the
+// stable public API for this package; examples/prototype/anon-predicate-
+// expected-type.lym covers the alias form as a checked conformance example.
+
+public inductive class PrimeFactor<target: Nat>(
+    factor: Nat,
+    primeProof: Prime<factor>,
+    dividesProof: Divides<factor, target>
+) : Prop
+
+public inductive class EuclidPrimeFactorAbove<lower: Nat, target: Nat>(
+    sourceLower: Nat,
+    sourceTarget: Nat,
+    lowerEq: sourceLower == lower,
+    targetEq: sourceTarget == target,
+    factor: Nat,
+    primeProof: Prime<factor>,
+    dividesProof: Divides<factor, sourceTarget>,
+    ltProof: Lt<sourceLower, factor>
+) : Prop
+
+public theorem primeStable(value: Nat): Prime<value> == Prime<value> by proof {
+    @exact(refl)
+}
+
+public theorem natEqRefl(value: Nat): value == value by proof {
+    @exact(refl)
+}
+
+public theorem primeAboveOne(
+    value: Nat,
+    primeProof: Prime<value>
+): Lt<Succ(Zero), value> by proof {
+    @destruct(primeProof, Prime(primePred, valueEq, aboveOne, divisorLaw))
+    @exact(aboveOne)
+}
+
+public theorem primeDivisorLaw(
+    value: Nat,
+    primeProof: Prime<value>,
+    divisor: Nat,
+    dividesProof: Divides<divisor, value>
+): Or<(divisor == Succ(Zero)), (divisor == value)> by proof {
+    @destruct(primeProof, Prime(primePred, valueEq, aboveOne, divisorLaw))
+    @exact(divisorLaw(divisor, dividesProof))
+}
+
+public theorem packInfinitePrimesWitness(
+    lower: Nat,
+    prime: Nat,
+    primeProof: Prime<prime>,
+    ltProof: Lt<lower, prime>
+): PrimeAbove<lower> by proof {
+    @exact(PrimeAbove<lower>(prime, primeProof, ltProof))
+}
+
+public theorem packPrimeFactorWitness(
+    target: Nat,
+    factor: Nat,
+    primeProof: Prime<factor>,
+    dividesProof: Divides<factor, target>
+): PrimeFactor<target> by proof {
+    @exact(PrimeFactor<target>(factor, primeProof, dividesProof))
+}
+
+public theorem primeFactorTwoFromPrimeTwo(
+    primeTwo: Prime<Succ(Succ(Zero))>
+): PrimeFactor<Succ(Succ(Zero))> by proof {
+    @exact(packPrimeFactorWitness(
+        Succ(Succ(Zero)),
+        Succ(Succ(Zero)),
+        primeTwo,
+        dividesRefl(Succ(Succ(Zero)))
+    ))
+}
+
+public theorem packEuclidPrimeFactorAbove(
+    lower: Nat,
+    target: Nat,
+    factor: Nat,
+    primeProof: Prime<factor>,
+    dividesProof: Divides<factor, target>,
+    ltProof: Lt<lower, factor>
+): EuclidPrimeFactorAbove<lower, target> by proof {
+    @exact(EuclidPrimeFactorAbove<lower, target>(
+        lower,
+        target,
+        natEqRefl(lower),
+        natEqRefl(target),
+        factor,
+        primeProof,
+        dividesProof,
+        ltProof
+    ))
+}
+
+public theorem assembleInfinitePrimesFromEuclidSlice(
+    lower: Nat,
+    euclidCandidate: Nat,
+    aboveFactor: EuclidPrimeFactorAbove<lower, euclidCandidate>
+): PrimeAbove<lower> by proof {
+    @destruct(aboveFactor, EuclidPrimeFactorAbove(sourceLower, sourceTarget, lowerEq, targetEq, factor, primeProof, dividesProof, ltProof))
+    @rewriteBack(lowerEq)
+    @exact(packInfinitePrimesWitness(sourceLower, factor, primeProof, ltProof))
+}
+
+public theorem primeFactorTargetCong(
+    leftTarget: Nat,
+    rightTarget: Nat,
+    targetEq: leftTarget == rightTarget,
+    proof: PrimeFactor<leftTarget>
+): PrimeFactor<rightTarget> by proof {
+    @rewriteBack(targetEq)
+    @exact(proof)
+}
+
+public theorem factorialPlusOneZeroPrimeFactorFromPrimeTwo(
+    primeTwo: Prime<Succ(Succ(Zero))>
+): PrimeFactor<factorialPlusOne(Zero)> by proof {
+    @exact(primeFactorTargetCong(
+        Succ(Succ(Zero)),
+        factorialPlusOne(Zero),
+        natEqRefl(Succ(Succ(Zero))),
+        primeFactorTwoFromPrimeTwo(primeTwo)
+    ))
+}
+
+public theorem factorialPlusOneOnePrimeFactorFromPrimeTwo(
+    primeTwo: Prime<Succ(Succ(Zero))>
+): PrimeFactor<factorialPlusOne(Succ(Zero))> by proof {
+    @exact(primeFactorTargetCong(
+        Succ(Succ(Zero)),
+        factorialPlusOne(Succ(Zero)),
+        natEqRefl(Succ(Succ(Zero))),
+        primeFactorTwoFromPrimeTwo(primeTwo)
+    ))
+}
+
+public theorem primeAboveLowerCong(
+    leftLower: Nat,
+    rightLower: Nat,
+    lowerEq: leftLower == rightLower,
+    proof: PrimeAbove<leftLower>
+): PrimeAbove<rightLower> by proof {
+    @rewriteBack(lowerEq)
+    @exact(proof)
+}
+
+public theorem euclidPrimeFactorAboveLowerCong(
+    leftLower: Nat,
+    rightLower: Nat,
+    target: Nat,
+    lowerEq: leftLower == rightLower,
+    proof: EuclidPrimeFactorAbove<leftLower, target>
+): EuclidPrimeFactorAbove<rightLower, target> by proof {
+    @rewriteBack(lowerEq)
+    @exact(proof)
+}
+
+public theorem euclidPrimeFactorAboveTargetCong(
+    lower: Nat,
+    leftTarget: Nat,
+    rightTarget: Nat,
+    targetEq: leftTarget == rightTarget,
+    proof: EuclidPrimeFactorAbove<lower, leftTarget>
+): EuclidPrimeFactorAbove<lower, rightTarget> by proof {
+    @rewriteBack(targetEq)
+    @exact(proof)
+}
+
+public theorem packEuclidPrimeFactorAboveFromInputs(
+    lower: Nat,
+    factor: Nat,
+    primeProof: Prime<factor>,
+    dividesPlusOne: Divides<factor, factorialPlusOne(lower)>,
+    ltProof: Lt<lower, factor>
+): EuclidPrimeFactorAbove<lower, factorialPlusOne(lower)> by proof {
+    @exact(packEuclidPrimeFactorAbove(lower, factorialPlusOne(lower), factor, primeProof, dividesPlusOne, ltProof))
+}
+
+public theorem assembleInfinitePrimesFromPrimeFactor(
+    lower: Nat,
+    factorExists: PrimeFactor<factorialPlusOne(lower)>,
+    aboveFromEuclid: (factor: Nat) -> Prime<factor> -> Divides<factor, factorialPlusOne(lower)> -> Lt<lower, factor>
+): PrimeAbove<lower> by proof {
+    @destruct(factorExists, PrimeFactor(factor, primeProof, dividesProof))
+    @exact(packInfinitePrimesWitness(
+        lower,
+        factor,
+        primeProof,
+        aboveFromEuclid(factor, primeProof, dividesProof)
+    ))
+}
+
+public theorem infinitePrimesFromEuclidInputs(
+    lower: Nat,
+    factorExists: PrimeFactor<factorialPlusOne(lower)>,
+    aboveFromEuclid: (factor: Nat) -> Prime<factor> -> Divides<factor, factorialPlusOne(lower)> -> Lt<lower, factor>
+): PrimeAbove<lower> by proof {
+    @exact(assembleInfinitePrimesFromPrimeFactor(lower, factorExists, aboveFromEuclid))
+}
+
+public theorem infinitePrimesFromWitnessInputs(
+    lower: Nat,
+    prime: Nat,
+    primeProof: Prime<prime>,
+    ltProof: Lt<lower, prime>
+): PrimeAbove<lower> by proof {
+    @exact(packInfinitePrimesWitness(lower, prime, primeProof, ltProof))
+}

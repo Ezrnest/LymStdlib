@@ -1,0 +1,38 @@
+package lym.math.nat.power
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public fun natPow(base: Nat, exponent: Nat): Nat #transparent = when (exponent) {
+    case Zero => Succ(Zero)
+    case Succ(previous) => times(base, natPow(base, previous))
+}
+
+public theorem natPowZero(base: Nat): natPow(base, Zero) == Succ(Zero) by proof {
+    @exact(refl)
+}
+
+public theorem natPowSucc(base: Nat, exponent: Nat): natPow(base, Succ(exponent)) == times(base, natPow(base, exponent)) by proof {
+    @exact(refl)
+}
+
+public theorem natPowAdd(base: Nat, left: Nat):
+    (right: Nat) -> natPow(base, plus(left, right)) == times(natPow(base, left), natPow(base, right)) by proof {
+    @induct(left) {
+        case Zero => {
+            @intro(right)
+            @rewrite(natPowZero(base))
+            @rewrite(plusZeroRight(natPow(base, right)))
+            @exact(refl)
+        }
+        case Succ(previous) with ih => {
+            @intro(right)
+            @rewrite(ih(right))
+            @rewrite(timesAssoc(base, natPow(base, previous), natPow(base, right)))
+            @exact(refl)
+        }
+    }
+}

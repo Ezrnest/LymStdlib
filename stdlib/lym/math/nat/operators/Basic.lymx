@@ -1,0 +1,15 @@
+package lym.math.nat.operators
+
+import lym.math.nat.order.natLeBool
+import lym.math.nat.plus
+import lym.core.Nat.Succ
+
+public operator("+", infixl) fun natAdd(left: Nat, right: Nat): Nat = plus(left, right)
+
+public operator("<", infix) fun natLess(left: Nat, right: Nat): Bool = natLeBool(Succ(left), right)
+
+public operator("<=", infix) fun natLessEqual(left: Nat, right: Nat): Bool = natLeBool(left, right)
+
+public operator(">", infix) fun natGreater(left: Nat, right: Nat): Bool = natLeBool(Succ(right), left)
+
+public operator(">=", infix) fun natGreaterEqual(left: Nat, right: Nat): Bool = natLeBool(right, left)

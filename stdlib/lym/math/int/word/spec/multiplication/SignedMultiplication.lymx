@@ -1,0 +1,223 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.column.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private theorem wordNegateLowBalance<width: Nat>(low: WordCarry<width>, input: Nat):
+    plus(input, wordUnsignedCarry(low)) == wordWeight(width) ->
+    natLe(Succ(Zero), input) ->
+    plus(input, wordUnsigned(width, wordCarryLow(low))) == wordWeight(width) by proof {
+    when (low) {
+        case WordCarry(bits, carry) => when (carry) {
+            case false => {
+                @intro(balance) @intro(positive)
+                @have(noCarry, wordUnsignedCarry(WordCarry<width>(bits, false)) == wordUnsigned(width, bits)) {
+                    @exact(plusZeroRight(wordUnsigned(width, bits)))
+                }
+                @exact(subst({ value: Nat -> plus(input, value) == wordWeight(width) },
+                    wordUnsignedCarry(WordCarry<width>(bits, false)), wordUnsigned(width, bits), noCarry, balance))
+            }
+            case true => {
+                @intro(balance) @intro(positive)
+                @have(tooLarge, natLe(Succ(wordWeight(width)), plus(input, wordUnsignedCarry(WordCarry<width>(bits, true))))) {
+                    @have(lower, natLe(wordWeight(width), wordUnsignedCarry(WordCarry<width>(bits, true)))) {
+                        @rewrite(plusComm(wordUnsigned(width, bits), wordWeight(width)))
+                        @exact(natLePlusPrefix(wordWeight(width), wordUnsigned(width, bits)))
+                    }
+                    @exact(wordNatLeAdd(Succ(Zero), input, wordWeight(width), wordUnsignedCarry(WordCarry<width>(bits, true)),
+                        positive, lower))
+                }
+                @have(impossible, natLe(Succ(wordWeight(width)), wordWeight(width))) {
+                    @exact(subst({ value: Nat -> natLe(Succ(wordWeight(width)), value) },
+                        plus(input, wordUnsignedCarry(WordCarry<width>(bits, true))), wordWeight(width), balance, tooLarge))
+                }
+                when (natLeSuccIrreflexive(wordWeight(width), impossible)) {}
+            }
+        }
+    }
+}
+
+public theorem wordUnsignedNegationBalance<width: Nat>(bits: Vec<Bool, width>):
+    natLe(Succ(Zero), wordUnsigned(width, bits)) ->
+    plus(wordUnsigned(width, bits), wordUnsigned(width, wordNegateBits(bits))) == wordWeight(width) by proof {
+    @intro(positive)
+    @rewrite(wordNegateBitsSpec(bits))
+    @have(add, wordUnsignedCarry(wordRippleCarry(width, vecReplicate(width, false), bits, true, true)) ==
+        plus(wordUnsignedMode(width, bits, true), Succ(Zero))) {
+        @rewrite(wordRippleCarryExact(width, vecReplicate(width, false), bits, true, true))
+        @rewrite(wordUnsignedZeros(width))
+        @exact(refl)
+    }
+    @have(balance, plus(wordUnsigned(width, bits),
+        wordUnsignedCarry(wordRippleCarry(width, vecReplicate(width, false), bits, true, true))) == wordWeight(width)) {
+        @rewrite(add)
+        @rewriteBack(plusAssoc(wordUnsigned(width, bits), wordUnsignedMode(width, bits, true), Succ(Zero)))
+        @exact(wordUnsignedComplement(width, bits))
+    }
+    @exact(wordNegateLowBalance(wordRippleCarry(width, vecReplicate(width, false), bits, true, true),
+        wordUnsigned(width, bits), balance, positive))
+}
+
+private theorem wordWeightPositive(width: Nat): natLe(Succ(Zero), wordWeight(width)) by proof {
+    @induct(width) {
+        case Zero => @exact(natLeReflexive(Succ(Zero)))
+        case Succ(tail) with ih => {
+            @exact(natLeTransitive(Succ(Zero), wordWeight(tail), wordWeight(Succ(tail)), ih,
+                natLePlusPrefix(wordWeight(tail), wordWeight(tail))))
+        }
+    }
+}
+
+public theorem wordNegativeMagnitudeBalance<width: Nat>(bits: Vec<Bool, width>):
+    plus(wordUnsigned(width, bits), wordUnsigned(Succ(width), wordMagnitude(bits, true))) == wordWeight(width) by proof {
+    @have(positive, natLe(Succ(Zero), wordUnsigned(Succ(width), wordAppendBit(width, bits, true)))) {
+        @rewrite(wordUnsignedAppend(width, bits, true))
+        @rewrite(plusComm(wordUnsigned(width, bits), wordWeight(width)))
+        @exact(natLeTransitive(Succ(Zero), wordWeight(width), plus(wordWeight(width), wordUnsigned(width, bits)),
+            wordWeightPositive(width), natLePlusPrefix(wordWeight(width), wordUnsigned(width, bits))))
+    }
+    @have(balance, plus(wordUnsigned(Succ(width), wordAppendBit(width, bits, true)),
+        wordUnsigned(Succ(width), wordMagnitude(bits, true))) == wordWeight(Succ(width))) {
+        @exact(wordUnsignedNegationBalance(wordAppendBit(width, bits, true), positive))
+    }
+    @have(prefixed, plus(wordWeight(width), plus(wordUnsigned(width, bits), wordUnsigned(Succ(width), wordMagnitude(bits, true)))) ==
+        plus(wordWeight(width), wordWeight(width))) {
+        @rewriteBack(plusAssoc(wordWeight(width), wordUnsigned(width, bits), wordUnsigned(Succ(width), wordMagnitude(bits, true))))
+        @rewrite(plusComm(wordWeight(width), wordUnsigned(width, bits)))
+        @rewriteBack(wordUnsignedAppend(width, bits, true))
+        @exact(balance)
+    }
+    @exact(plusCancelPrefix(wordWeight(width), plus(wordUnsigned(width, bits),
+        wordUnsigned(Succ(width), wordMagnitude(bits, true))), wordWeight(width), prefixed))
+}
+
+public theorem wordMagnitudeBound<width: Nat>(bits: Vec<Bool, width>, negative: Bool):
+    natLe(wordUnsigned(Succ(width), wordMagnitude(bits, negative)), wordWeight(width)) by proof {
+    when (negative) {
+        case false => {
+            @have(magnitude, wordUnsigned(Succ(width), wordMagnitude(bits, false)) == wordUnsigned(width, bits)) {
+                @rewrite(wordUnsignedAppend(width, bits, false))
+                @exact(plusZeroRight(wordUnsigned(width, bits)))
+            }
+            @rewrite(magnitude)
+            @exact(wordNatDropSucc(wordUnsigned(width, bits), wordWeight(width), wordUnsignedBelowWeight(width, bits)))
+        }
+        case true => {
+            @rewriteBack(wordNegativeMagnitudeBalance(bits))
+            @rewrite(plusComm(wordUnsigned(width, bits), wordUnsigned(Succ(width), wordMagnitude(bits, true))))
+            @exact(natLePlusPrefix(wordUnsigned(Succ(width), wordMagnitude(bits, true)), wordUnsigned(width, bits)))
+        }
+    }
+}
+
+public theorem wordUnsignedZeroExtend(width: Nat, extra: Nat): (bits: Vec<Bool, width>) ->
+    wordUnsigned(plus(width, extra), wordZeroExtendBits(width, extra, bits)) == wordUnsigned(width, bits) by proof {
+    @induct(width) {
+        case Zero => { @intro(bits) @exact(wordUnsignedZeros(extra)) }
+        case Succ(tail) with ih => {
+            @intro(bits)
+            @exact(congrArg({ value: Nat -> plus(wordBitValue(vecHead(bits)), plus(value, value)) },
+                wordUnsigned(plus(tail, extra), wordZeroExtendBits(tail, extra, vecTail(bits))),
+                wordUnsigned(tail, vecTail(bits)), ih(vecTail(bits))))
+        }
+    }
+}
+
+private theorem wordWeightMore(width: Nat): natLe(Succ(wordWeight(width)), wordWeight(Succ(width))) by proof {
+    @have(next, plus(wordWeight(width), Succ(Zero)) == Succ(wordWeight(width))) {
+        @rewrite(plusSuccRight(wordWeight(width), Zero))
+        @rewrite(plusZeroRight(wordWeight(width)))
+        @exact(refl)
+    }
+    @exact(subst({ value: Nat -> natLe(value, wordWeight(Succ(width))) }, plus(wordWeight(width), Succ(Zero)),
+        Succ(wordWeight(width)), next,
+        wordNatLePlusLeft(Succ(Zero), wordWeight(width), wordWeight(width), wordWeightPositive(width))))
+}
+
+public theorem wordSignedMagnitudeProductFits<width: Nat>(left: Vec<Bool, width>, right: Vec<Bool, width>,
+    negativeA: Bool, negativeB: Bool):
+    natLe(Succ(times(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)),
+        wordUnsigned(Succ(width), wordMagnitude(left, negativeA)))), wordWeight(plus(width, Succ(width)))) by proof {
+    @have(productBound, natLe(times(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)),
+        wordUnsigned(Succ(width), wordMagnitude(left, negativeA))), times(wordWeight(width), wordWeight(width)))) {
+        @have(rightBound, natLe(times(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)), wordWeight(width)),
+            times(wordWeight(width), wordWeight(width)))) {
+            @rewrite(timesComm(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)), wordWeight(width)))
+            @exact(wordNatLeMultiplyLeft(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)),
+                wordWeight(width), wordWeight(width), wordMagnitudeBound(right, negativeB)))
+        }
+        @exact(natLeTransitive(times(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)),
+            wordUnsigned(Succ(width), wordMagnitude(left, negativeA))),
+            times(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)), wordWeight(width)),
+            times(wordWeight(width), wordWeight(width)),
+            wordNatLeMultiplyLeft(wordUnsigned(Succ(width), wordMagnitude(left, negativeA)),
+                wordWeight(width), wordUnsigned(Succ(width), wordMagnitude(right, negativeB)), wordMagnitudeBound(left, negativeA)),
+            rightBound))
+    }
+    @have(steps, natLe(Succ(times(wordWeight(width), wordWeight(width))), wordWeight(plus(width, Succ(width))))) {
+        @have(nextWidth, plus(width, Succ(width)) == Succ(plus(width, width))) {
+            @exact(plusSuccRight(width, width))
+        }
+        @rewrite(nextWidth)
+        @rewriteBack(wordWeightMultiply(width, width))
+        @exact(wordWeightMore(plus(width, width)))
+    }
+    @exact(natLeTransitive(Succ(times(wordUnsigned(Succ(width), wordMagnitude(right, negativeB)),
+        wordUnsigned(Succ(width), wordMagnitude(left, negativeA)))), Succ(times(wordWeight(width), wordWeight(width))),
+        wordWeight(plus(width, Succ(width))), productBound, steps))
+}
+
+private theorem wordAppendSplit(width: Nat): (bits: Vec<Bool, Succ(width)>) ->
+    wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)) == bits by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits)
+            when (bits) { case Vec.cons(k, head, Vec.nil()) => @exact(refl) }
+        }
+        case Succ(tail) with ih => {
+            @intro(bits)
+            @have(sameLast, vecLast(bits) == vecLast(vecTail(bits))) {
+                @rewriteBack(vecConsHeadTail(bits))
+                @exact(vecLastCons(vecHead(bits), vecTail(bits)))
+            }
+            @rewrite(sameLast)
+            @have(putBack, wordAppendBit(Succ(tail), wordDropHighest(Succ(tail), bits), vecLast(vecTail(bits))) ==
+                Vec.cons<Bool, Succ(tail)>(vecHead(bits), wordAppendBit(tail, wordDropHighest(tail, vecTail(bits)), vecLast(vecTail(bits))))) {
+                @exact(refl)
+            }
+            @rewrite(putBack)
+            @rewrite(ih(vecTail(bits)))
+            @exact(vecConsHeadTail(bits))
+        }
+    }
+}
+
+public theorem wordUnsignedSplit<width: Nat>(bits: Vec<Bool, Succ(width)>):
+    wordUnsigned(Succ(width), bits) == plus(wordUnsigned(width, wordDropHighest(width, bits)),
+        wordSignWeight(width, vecLast(bits))) by proof {
+    @rewriteBack(wordUnsignedAppend(width, wordDropHighest(width, bits), vecLast(bits)))
+    @exact(congrArg({ value: Vec<Bool, Succ(width)> -> wordUnsigned(Succ(width), value) },
+        bits, wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)),
+        eqSym(wordAppendBit(width, wordDropHighest(width, bits), vecLast(bits)), bits, wordAppendSplit(width, bits))))
+}
+
+public theorem wordMulWidePartsFit<width: Nat>(left: Vec<Bool, width>, right: Vec<Bool, width>, a: Bool, b: Bool):
+    natLe(Succ(times(wordUnsigned(Succ(width), wordMagnitude(right, b)),
+        wordUnsigned(Succ(plus(width, Succ(width))), wordZeroExtendBits(Succ(width), Succ(width), wordMagnitude(left, a))))),
+        wordWeight(plus(width, Succ(width)))) by proof {
+    @rewrite(wordUnsignedZeroExtend(Succ(width), Succ(width), wordMagnitude(left, a)))
+    @exact(wordSignedMagnitudeProductFits(left, right, a, b))
+}

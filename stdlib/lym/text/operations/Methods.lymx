@@ -1,0 +1,17 @@
+package lym.text.operations
+
+public fun String.startsWith(prefix: String): Bool = textStartsWith(this, prefix)
+
+public fun String.endsWith(suffix: String): Bool = textEndsWith(this, suffix)
+
+public fun String.contains(pattern: String): Bool = textContains(this, pattern)
+
+public fun String.split(separator: Char): List<String> = textSplit(this, separator)
+
+public fun String.trim(): String = textTrim(this)
+
+public fun String.trim(predicate: Char -> Bool): String = textTrimWith(this, predicate)
+
+public fun List<String>.joinToString(separator: String): String = textJoin(this, separator)
+
+public fun String.parseNat(): Result<Nat, ParseError> = textParseNat(this)

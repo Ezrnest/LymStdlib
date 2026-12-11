@@ -1,0 +1,46 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.result.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+public theorem wordEncodedBitsExact<output: Nat>(bits: Vec<Bool, Succ(output)>, negative: Bool, magnitude: Nat,
+    valueExact: wordUnsigned(Succ(output), bits) == magnitude, fits: natLe(Succ(magnitude), wordWeight(output))):
+    wordResultExact(wordEncodeProduct(Option.some<Vec<Bool, Succ(output)>>(bits), negative),
+        intSignedMagnitude(negative, magnitude)) by proof {
+    @have(bitFit, natLe(Succ(wordUnsigned(Succ(output), bits)), wordWeight(output))) {
+        @rewrite(valueExact)
+        @exact(fits)
+    }
+    @have(signedValue, wordInteger(wordApplyProductSign(bits, negative)) ==
+        intSignedMagnitude(negative, wordUnsigned(Succ(output), bits))) {
+        @exact(wordApplyProductSignExact(bits, negative, bitFit))
+    }
+    @have(resultPath, wordEncodeProduct(Option.some<Vec<Bool, Succ(output)>>(bits), negative) ==
+        Result.ok<SignedWord<output>, WordRangeFailure>(wordApplyProductSign(bits, negative))) {
+        @exact(wordEncodeProductWithClearSign(bits, negative, wordEncodeProductSignFits(bits, bitFit)))
+    }
+    @have(value, wordInteger(wordApplyProductSign(bits, negative)) == intSignedMagnitude(negative, magnitude)) {
+        @exact(eqTrans(wordInteger(wordApplyProductSign(bits, negative)),
+            intSignedMagnitude(negative, wordUnsigned(Succ(output), bits)), intSignedMagnitude(negative, magnitude), signedValue,
+            congrArg({ value: Nat -> intSignedMagnitude(negative, value) }, wordUnsigned(Succ(output), bits), magnitude, valueExact)))
+    }
+    @exact(subst({ result: Result<SignedWord<output>, WordRangeFailure> -> wordResultExact(result, intSignedMagnitude(negative, magnitude)) },
+        Result.ok<SignedWord<output>, WordRangeFailure>(wordApplyProductSign(bits, negative)),
+        wordEncodeProduct(Option.some<Vec<Bool, Succ(output)>>(bits), negative),
+        eqSym(wordEncodeProduct(Option.some<Vec<Bool, Succ(output)>>(bits), negative),
+            Result.ok<SignedWord<output>, WordRangeFailure>(wordApplyProductSign(bits, negative)), resultPath), value))
+}

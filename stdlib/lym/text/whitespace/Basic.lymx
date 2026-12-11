@@ -1,0 +1,51 @@
+package lym.text.whitespace
+
+import lym.text.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.nat.*
+import lym.collections.*
+
+public val whitespace0009: Char #transparent = '\u0009'
+public val whitespace000A: Char #transparent = '\u000A'
+public val whitespace000B: Char #transparent = '\u000B'
+public val whitespace000C: Char #transparent = '\u000C'
+public val whitespace000D: Char #transparent = '\u000D'
+public val whitespace001C: Char #transparent = '\u001C'
+public val whitespace001D: Char #transparent = '\u001D'
+public val whitespace001E: Char #transparent = '\u001E'
+public val whitespace001F: Char #transparent = '\u001F'
+public val whitespace0020: Char #transparent = '\u0020'
+public val whitespace00A0: Char #transparent = '\u00A0'
+public val whitespace1680: Char #transparent = '\u1680'
+public val whitespace2000: Char #transparent = '\u2000'
+public val whitespace2001: Char #transparent = '\u2001'
+public val whitespace2002: Char #transparent = '\u2002'
+public val whitespace2003: Char #transparent = '\u2003'
+public val whitespace2004: Char #transparent = '\u2004'
+public val whitespace2005: Char #transparent = '\u2005'
+public val whitespace2006: Char #transparent = '\u2006'
+public val whitespace2007: Char #transparent = '\u2007'
+public val whitespace2008: Char #transparent = '\u2008'
+public val whitespace2009: Char #transparent = '\u2009'
+public val whitespace200A: Char #transparent = '\u200A'
+public val whitespace2028: Char #transparent = '\u2028'
+public val whitespace2029: Char #transparent = '\u2029'
+public val whitespace202F: Char #transparent = '\u202F'
+public val whitespace205F: Char #transparent = '\u205F'
+public val whitespace3000: Char #transparent = '\u3000'
+
+public fun charTableAnyEqual(value: Char, table: List<Char>): Bool #transparent = when (table) {
+    case List.nil => false
+    case List.cons(head, tail) => boolOr(charEqual(value, head), charTableAnyEqual(value, tail))
+}
+
+private val charWhitespaceBlock0: List<Char> #transparent = List.cons<Char>(whitespace0009, List.cons<Char>(whitespace000A, List.cons<Char>(whitespace000B, List.cons<Char>(whitespace000C, List.cons<Char>(whitespace000D, List.cons<Char>(whitespace001C, List.cons<Char>(whitespace001D, List.nil<Char>)))))))
+private val charWhitespaceBlock1: List<Char> #transparent = List.cons<Char>(whitespace001E, List.cons<Char>(whitespace001F, List.cons<Char>(whitespace0020, List.cons<Char>(whitespace00A0, List.cons<Char>(whitespace1680, List.cons<Char>(whitespace2000, List.cons<Char>(whitespace2001, List.nil<Char>)))))))
+private val charWhitespaceBlock2: List<Char> #transparent = List.cons<Char>(whitespace2002, List.cons<Char>(whitespace2003, List.cons<Char>(whitespace2004, List.cons<Char>(whitespace2005, List.cons<Char>(whitespace2006, List.cons<Char>(whitespace2007, List.cons<Char>(whitespace2008, List.nil<Char>)))))))
+private val charWhitespaceBlock3: List<Char> #transparent = List.cons<Char>(whitespace2009, List.cons<Char>(whitespace200A, List.cons<Char>(whitespace2028, List.cons<Char>(whitespace2029, List.cons<Char>(whitespace202F, List.cons<Char>(whitespace205F, List.cons<Char>(whitespace3000, List.nil<Char>)))))))
+
+public val charWhitespaceTable: List<Char> #transparent = listAppend(charWhitespaceBlock0, listAppend(charWhitespaceBlock1, listAppend(charWhitespaceBlock2, charWhitespaceBlock3)))
+
+public fun charIsWhitespace(value: Char): Bool #transparent = charTableAnyEqual(value, charWhitespaceTable)

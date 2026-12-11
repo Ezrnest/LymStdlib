@@ -1,0 +1,26 @@
+package lym.logic.extensionality.xor
+
+import lym.logic.laws.*
+
+import lym.logic.*
+import lym.logic.extensionality.*
+
+public theorem xor_comm(a: Prop, b: Prop): Xor(a, b) == Xor(b, a) by proof {
+    @exact(propExt(Xor(a, b), Xor(b, a), xorCommIff(a, b)))
+}
+
+public theorem xorCommutative(): Commutative<Prop, Xor> by proof {
+    @intro(a) @intro(b) @exact(xor_comm(a, b))
+}
+
+public theorem xor_self(a: Prop): Xor(a, a) == False by proof {
+    @have(forward, Xor(a, a) -> False) {
+        @intro(exclusive)
+        when (exclusive) {
+            case Or.inl(both) => proof { @destruct(both, And(ha, na)) @exact(na(ha)) }
+            case Or.inr(both) => proof { @destruct(both, And(ha, na)) @exact(na(ha)) }
+        }
+    }
+    @have(backward, False -> Xor(a, a)) { @intro(absurd) @exact(falseElimProp(Xor(a, a), absurd)) }
+    @exact(propExt(Xor(a, a), False, And(forward, backward)))
+}

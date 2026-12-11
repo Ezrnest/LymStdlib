@@ -1,0 +1,200 @@
+package lym.math.int.word.range
+
+import lym.collections.vector.*
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.nat.*
+import lym.core.Nat.Succ
+
+public fun wordBitsContain(width: Nat, bits: Vec<Bool, width>, wanted: Bool): Bool #transparent = when (width) {
+    case Zero => false
+    case Succ(tail) => if (boolXor(vecHead(bits), wanted)) wordBitsContain(tail, vecTail(bits), wanted) else true
+}
+
+// A nonnegative word is below its maximum when at least one low bit is zero.
+public fun <width: Nat> wordNonnegativeBelowMaximum(value: SignedWord<width>): Bool = when (value) {
+    case SignedWord(bits, sign) => if (sign) false else wordBitsContain(width, bits, false)
+}
+
+// A positive word has a clear sign and at least one set low bit.
+public fun <width: Nat> wordPositive(value: SignedWord<width>): Bool #transparent = when (value) {
+    case SignedWord(bits, sign) => if (sign) false else wordBitsContain(width, bits, true)
+}
+
+public fun wordPositiveOne(width: Nat): SignedWord<Succ(width)> =
+    SignedWord<Succ(width)>(Vec.cons<Bool, width>(true, vecReplicate(width, false)), false)
+
+private fun <width: Nat> carryOut(carry: WordCarry<width>): Bool = when (carry) {
+    case WordCarry(bits, bit) => bit
+}
+
+private theorem wordRangeHead<width: Nat>(head: Bool, tail: Vec<Bool, width>, wanted: Bool):
+    wordBitsContain(Succ(width), Vec.cons<Bool, width>(head, tail), wanted) ==
+        boolOr(boolNot(boolXor(head, wanted)), wordBitsContain(width, tail, wanted)) by proof {
+    when (head) { case false => when (wanted) { case false => @exact(refl); case true => @exact(refl) }
+        case true => when (wanted) { case false => @exact(refl); case true => @exact(refl) } }
+}
+
+private theorem carryPushOut<width: Nat>(carry: WordCarry<width>, bit: Bool): carryOut(wordCarryPush(carry, bit)) == carryOut(carry) by proof {
+    when (carry) { case WordCarry(bits, last) => @exact(refl) }
+}
+
+private theorem carryWithZero(left: Bool, incoming: Bool): wordCarryBit(left, false, incoming) == boolAnd(left, incoming) by proof {
+    when (left) { case false => @exact(refl); case true => @exact(refl) }
+}
+
+private theorem carryWithOne(left: Bool, incoming: Bool): wordCarryBit(left, true, incoming) == boolOr(left, incoming) by proof {
+    when (left) { case false => when (incoming) { case false => @exact(refl); case true => @exact(refl) }; case true => @exact(refl) }
+}
+
+private theorem wordCarryZero(width: Nat): (bits: Vec<Bool, width>) -> (incoming: Bool) ->
+    carryOut(wordRippleCarry(width, bits, vecReplicate(width, false), false, incoming)) ==
+        boolAnd(incoming, boolNot(wordBitsContain(width, bits, false))) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits) @intro(incoming)
+            when (incoming) { case false => @exact(refl); case true => @exact(refl) }
+        }
+        case Succ(tail) with ih => {
+            @intro(bits) @intro(incoming)
+            when (bits) {
+                case Vec.cons(k, head, rest) => {
+                    @rewrite(carryPushOut(wordRippleCarry(tail, rest, vecReplicate(tail, false), false, wordCarryBit(head, false, incoming)),
+                        wordSumBit(head, false, incoming)))
+                    @rewrite(ih(rest, wordCarryBit(head, false, incoming)))
+                    @rewrite(carryWithZero(head, incoming))
+                    @rewrite(wordRangeHead(head, rest, false))
+                    when (head) {
+                        case true => @exact(refl)
+                        case false => when (incoming) { case true => @exact(refl); case false => @exact(refl) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+// Subtraction complements the zero operand bits. A set outgoing carry means no borrow.
+private theorem wordCarryComplementZero(width: Nat): (bits: Vec<Bool, width>) -> (incoming: Bool) ->
+    carryOut(wordRippleCarry(width, bits, vecReplicate(width, false), true, incoming)) ==
+        boolOr(incoming, wordBitsContain(width, bits, true)) by proof {
+    @induct(width) {
+        case Zero => {
+            @intro(bits) @intro(incoming)
+            when (incoming) { case false => @exact(refl); case true => @exact(refl) }
+        }
+        case Succ(tail) with ih => {
+            @intro(bits) @intro(incoming)
+            when (bits) {
+                case Vec.cons(k, head, rest) => {
+                    @rewrite(carryPushOut(wordRippleCarry(tail, rest, vecReplicate(tail, false), true, wordCarryBit(head, true, incoming)),
+                        wordSumBit(head, true, incoming)))
+                    @rewrite(ih(rest, wordCarryBit(head, true, incoming)))
+                    @rewrite(carryWithOne(head, incoming))
+                    @rewrite(wordRangeHead(head, rest, true))
+                    when (head) {
+                        case false => @exact(refl)
+                        case true => when (incoming) { case true => @exact(refl); case false => @exact(refl) }
+                    }
+                }
+            }
+        }
+    }
+}
+
+private theorem wordIncrementNoCarry<width: Nat>(bits: Vec<Bool, Succ(width)>):
+    wordBitsContain(Succ(width), bits, false) == true ->
+    carryOut(wordAddWithCarry(Succ(width), bits, Vec.cons<Bool, width>(true, vecReplicate(width, false)), false)) == false by proof {
+    when (bits) {
+        case Vec.cons(k, head, rest) => {
+            @rewrite(carryPushOut(wordRippleCarry(width, rest, vecReplicate(width, false), false, wordCarryBit(head, true, false)),
+                wordSumBit(head, true, false)))
+            @rewrite(wordCarryZero(width)(rest, wordCarryBit(head, true, false)))
+            @rewrite(wordRangeHead(head, rest, false))
+            when (head) {
+                case true => { @intro(present) @rewrite(present) @exact(refl) }
+                case false => { @intro(present) @exact(refl) }
+            }
+        }
+    }
+}
+
+private theorem wordDecrementNoBorrow<width: Nat>(bits: Vec<Bool, Succ(width)>):
+    wordBitsContain(Succ(width), bits, true) == true ->
+    carryOut(wordRippleCarry(Succ(width), bits, Vec.cons<Bool, width>(true, vecReplicate(width, false)), true, true)) == true by proof {
+    when (bits) {
+        case Vec.cons(k, head, rest) => {
+            @rewrite(carryPushOut(wordRippleCarry(width, rest, vecReplicate(width, false), true, wordCarryBit(head, false, true)),
+                wordSumBit(head, false, true)))
+            @rewrite(wordCarryComplementZero(width)(rest, wordCarryBit(head, false, true)))
+            @rewrite(wordRangeHead(head, rest, true))
+            when (head) {
+                case false => { @intro(present) @exact(present) }
+                case true => { @intro(present) @exact(refl) }
+            }
+        }
+    }
+}
+
+private theorem wordFinishIncrementFits<width: Nat>(carry: WordCarry<width>): carryOut(carry) == false ->
+    wordNarrowOne<width>(wordFinishWide(carry, false, false)).isOk() == true by proof {
+    when (carry) {
+        case WordCarry(bits, last) => {
+            @intro(clear)
+            @rewrite(clear)
+            @exact(eqTrans(wordNarrowOne<width>(wordSignExtend(SignedWord<width>(bits, false))).isOk(),
+                Result.ok<SignedWord<width>, WordRangeFailure>(SignedWord<width>(bits, false)).isOk(), true,
+                congrArg(Result.isOk<SignedWord<width>, WordRangeFailure>, wordNarrowOne<width>(wordSignExtend(SignedWord<width>(bits, false))),
+                    Result.ok<SignedWord<width>, WordRangeFailure>(SignedWord<width>(bits, false)), wordNarrowSignExtend(SignedWord<width>(bits, false))), eqRefl(true)))
+        }
+    }
+}
+
+private theorem wordFinishDecrementFits<width: Nat>(carry: WordCarry<width>): carryOut(carry) == true ->
+    wordNarrowOne<width>(wordFinishWide(carry, false, true)).isOk() == true by proof {
+    when (carry) {
+        case WordCarry(bits, last) => {
+            @intro(clear)
+            @rewrite(clear)
+            @exact(eqTrans(wordNarrowOne<width>(wordSignExtend(SignedWord<width>(bits, false))).isOk(),
+                Result.ok<SignedWord<width>, WordRangeFailure>(SignedWord<width>(bits, false)).isOk(), true,
+                congrArg(Result.isOk<SignedWord<width>, WordRangeFailure>, wordNarrowOne<width>(wordSignExtend(SignedWord<width>(bits, false))),
+                    Result.ok<SignedWord<width>, WordRangeFailure>(SignedWord<width>(bits, false)), wordNarrowSignExtend(SignedWord<width>(bits, false))), eqRefl(true)))
+        }
+    }
+}
+
+public theorem wordIncrementFits<width: Nat>(value: SignedWord<Succ(width)>): wordNonnegativeBelowMaximum(value) == true ->
+    wordAddChecked(value, wordPositiveOne(width)).isOk() == true by proof {
+    @rewriteBack(wordAddCheckedSpec(value, wordPositiveOne(width)))
+    when (value) {
+        case SignedWord(bits, sign) => when (sign) {
+            case true => { @intro(impossible) when (impossible) {} }
+            case false => {
+                @intro(inRange)
+                @exact(wordFinishIncrementFits(wordAddWithCarry(Succ(width), bits, Vec.cons<Bool, width>(true, vecReplicate(width, false)), false),
+                    wordIncrementNoCarry(bits, inRange)))
+            }
+        }
+    }
+}
+
+public theorem wordDecrementPositiveFits<width: Nat>(value: SignedWord<Succ(width)>): wordPositive(value) == true ->
+    wordSubChecked(value, wordPositiveOne(width)).isOk() == true by proof {
+    @rewriteBack(wordSubCheckedSpec(value, wordPositiveOne(width)))
+    when (value) {
+        case SignedWord(bits, sign) => when (sign) {
+            case true => { @intro(impossible) when (impossible) {} }
+            case false => {
+                @intro(inRange)
+                @exact(wordFinishDecrementFits(wordRippleCarry(Succ(width), bits, Vec.cons<Bool, width>(true, vecReplicate(width, false)), true, true),
+                    wordDecrementNoBorrow(bits, inRange)))
+            }
+        }
+    }
+}

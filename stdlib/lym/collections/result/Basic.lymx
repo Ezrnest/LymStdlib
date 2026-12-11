@@ -1,0 +1,98 @@
+package lym.collections.result
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+
+universe u, v, w, x
+
+public fun <A: Type u, E: Type v, F: Type w> Result<A, E>.mapError(transform: E -> F): Result<A, F> = when (this) {
+    case Result.ok(item) => Result.ok<A, F>(item)
+    case Result.err(error) => Result.err<A, F>(transform(error))
+}
+
+public fun <A: Type u, E: Type v, B: Type w> Result<A, E>.flatMap(transform: A -> Result<B, E>): Result<B, E> = when (this) {
+    case Result.ok(item) => transform(item)
+    case Result.err(error) => Result.err<B, E>(error)
+}
+
+public fun <A: Type u, E: Type v, B: Type w> Result<A, E>.fold(onOk: A -> B, onErr: E -> B): B = when (this) {
+    case Result.ok(item) => onOk(item)
+    case Result.err(error) => onErr(error)
+}
+
+public theorem resultMapOk<A: Type u, E: Type v, B: Type w>(value: A, transform: A -> B):
+    Result.map(Result.ok<A, E>(value), transform) == Result.ok<B, E>(transform(value)) by proof { @exact(refl) }
+
+public theorem resultMapErr<A: Type u, E: Type v, B: Type w>(error: E, transform: A -> B):
+    Result.map(Result.err<A, E>(error), transform) == Result.err<B, E>(error) by proof { @exact(refl) }
+
+public theorem resultMapIdentity<A: Type u, E: Type v>(value: Result<A, E>):
+    Result.map(value, { item: A -> item }) == value by proof {
+    when (value) {
+        case Result.ok(item) => @exact(refl)
+        case Result.err(error) => @exact(refl)
+    }
+}
+
+public theorem resultMapCompose<A: Type u, E: Type v, B: Type w, C: Type x>(value: Result<A, E>, first: A -> B, second: B -> C):
+    Result.map(Result.map(value, first), second) == Result.map(value, { item: A -> second(first(item)) }) by proof {
+    when (value) {
+        case Result.ok(item) => @exact(refl)
+        case Result.err(error) => @exact(refl)
+    }
+}
+
+public theorem resultMapErrorOk<A: Type u, E: Type v, F: Type w>(value: A, transform: E -> F):
+    Result.mapError(Result.ok<A, E>(value), transform) == Result.ok<A, F>(value) by proof { @exact(refl) }
+
+public theorem resultMapErrorErr<A: Type u, E: Type v, F: Type w>(error: E, transform: E -> F):
+    Result.mapError(Result.err<A, E>(error), transform) == Result.err<A, F>(transform(error)) by proof { @exact(refl) }
+
+public theorem resultMapErrorIdentity<A: Type u, E: Type v>(value: Result<A, E>):
+    Result.mapError(value, { error: E -> error }) == value by proof {
+    when (value) {
+        case Result.ok(item) => @exact(refl)
+        case Result.err(error) => @exact(refl)
+    }
+}
+
+public theorem resultFlatMapOk<A: Type u, E: Type v, B: Type w>(value: A, transform: A -> Result<B, E>):
+    Result.flatMap(Result.ok<A, E>(value), transform) == transform(value) by proof { @exact(refl) }
+
+public theorem resultFlatMapErr<A: Type u, E: Type v, B: Type w>(error: E, transform: A -> Result<B, E>):
+    Result.flatMap(Result.err<A, E>(error), transform) == Result.err<B, E>(error) by proof { @exact(refl) }
+
+public theorem resultFlatMapIdentity<A: Type u, E: Type v>(value: Result<A, E>):
+    Result.flatMap(value, { item: A -> Result.ok<A, E>(item) }) == value by proof {
+    when (value) {
+        case Result.ok(item) => @exact(refl)
+        case Result.err(error) => @exact(refl)
+    }
+}
+
+public theorem resultFlatMapAssociative<A: Type u, E: Type v, B: Type w, C: Type x>(value: Result<A, E>,
+    first: A -> Result<B, E>, second: B -> Result<C, E>):
+    Result.flatMap(Result.flatMap(value, first), second) ==
+        Result.flatMap(value, { item: A -> Result.flatMap(first(item), second) }) by proof {
+    when (value) {
+        case Result.ok(item) => @exact(refl)
+        case Result.err(error) => @exact(refl)
+    }
+}
+
+public theorem resultFoldOk<A: Type u, E: Type v, B: Type w>(value: A, onOk: A -> B, onErr: E -> B):
+    Result.fold(Result.ok<A, E>(value), onOk, onErr) == onOk(value) by proof { @exact(refl) }
+
+public theorem resultFoldErr<A: Type u, E: Type v, B: Type w>(error: E, onOk: A -> B, onErr: E -> B):
+    Result.fold(Result.err<A, E>(error), onOk, onErr) == onErr(error) by proof { @exact(refl) }
+
+public theorem resultFoldMap<A: Type u, E: Type v, B: Type w, C: Type x>(value: Result<A, E>, transform: A -> B,
+    onOk: B -> C, onErr: E -> C):
+    Result.fold(Result.map(value, transform), onOk, onErr) ==
+        Result.fold(value, { item: A -> onOk(transform(item)) }, onErr) by proof {
+    when (value) {
+        case Result.ok(item) => @exact(refl)
+        case Result.err(error) => @exact(refl)
+    }
+}

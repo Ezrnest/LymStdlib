@@ -1,0 +1,113 @@
+package lym.program.files.ordered
+
+import lym.core.List
+import lym.collections.List.map
+import lym.core.*
+import lym.logic.And
+import lym.logic.bool.*
+import lym.math.nat.compare.natEqual
+import lym.math.nat.compare.natEqualSound
+import lym.program.files.*
+import lym.core.String
+import lym.text.textEqual
+import lym.text.textEqualSound
+
+public inductive class FileRequest: Type {
+    case read(ordinal: Nat, path: String): FileRequest
+    case create(ordinal: Nat, path: String, payload: String): FileRequest
+}
+
+public inductive class FileReceipt: Type {
+    case read(ordinal: Nat, path: String, reply: FileReadReply): FileReceipt
+    case create(ordinal: Nat, path: String, payload: String, reply: FileWriteReply): FileReceipt
+}
+
+public fun fileReceiptRequest(receipt: FileReceipt): FileRequest = when (receipt) {
+    case FileReceipt.read(ordinal, path, reply) => FileRequest.read(ordinal, path)
+    case FileReceipt.create(ordinal, path, payload, reply) => FileRequest.create(ordinal, path, payload)
+}
+
+public fun fileRequestMatches(observed: FileRequest, expected: FileRequest): Bool = when (observed) {
+    case FileRequest.read(ordinal, path) => when (expected) {
+        case FileRequest.read(otherOrdinal, otherPath) => boolAnd(natEqual(ordinal, otherOrdinal), textEqual(path, otherPath))
+        case FileRequest.create(otherOrdinal, otherPath, otherPayload) => false
+    }
+    case FileRequest.create(ordinal, path, payload) => when (expected) {
+        case FileRequest.read(otherOrdinal, otherPath) => false
+        case FileRequest.create(otherOrdinal, otherPath, otherPayload) =>
+            boolAnd(natEqual(ordinal, otherOrdinal), boolAnd(textEqual(path, otherPath), textEqual(payload, otherPayload)))
+    }
+}
+
+public theorem fileRequestMatchesSound(observed: FileRequest, expected: FileRequest):
+    fileRequestMatches(observed, expected) == true -> observed == expected by proof {
+    when (observed) {
+        case FileRequest.read(ordinal, path) => when (expected) {
+            case FileRequest.read(otherOrdinal, otherPath) => {
+                @intro(matched)
+                @destruct(boolAndTrueIff(natEqual(ordinal, otherOrdinal), textEqual(path, otherPath)), And(split, combine))
+                @destruct(split(matched), And(sameOrdinal, samePath))
+                @rewrite(natEqualSound(ordinal, otherOrdinal, sameOrdinal))
+                @rewrite(textEqualSound(path, otherPath, samePath))
+                @exact(refl)
+            }
+            case FileRequest.create(otherOrdinal, otherPath, otherPayload) => { @intro(impossible) when (impossible) {} }
+        }
+        case FileRequest.create(ordinal, path, payload) => when (expected) {
+            case FileRequest.read(otherOrdinal, otherPath) => { @intro(impossible) when (impossible) {} }
+            case FileRequest.create(otherOrdinal, otherPath, otherPayload) => {
+                @intro(matched)
+                @destruct(boolAndTrueIff(natEqual(ordinal, otherOrdinal), boolAnd(textEqual(path, otherPath), textEqual(payload, otherPayload))), And(split, combine))
+                @destruct(split(matched), And(sameOrdinal, matchedText))
+                @destruct(boolAndTrueIff(textEqual(path, otherPath), textEqual(payload, otherPayload)), And(splitText, combineText))
+                @destruct(splitText(matchedText), And(samePath, samePayload))
+                @rewrite(natEqualSound(ordinal, otherOrdinal, sameOrdinal))
+                @rewrite(textEqualSound(path, otherPath, samePath))
+                @rewrite(textEqualSound(payload, otherPayload, samePayload))
+                @exact(refl)
+            }
+        }
+    }
+}
+
+public fun fileTraceMatches(expected: List<FileRequest>, receipts: List<FileReceipt>): Bool #transparent = when (expected) {
+    case List.nil => when (receipts) {
+        case List.nil => true
+        case List.cons(receipt, rest) => false
+    }
+    case List.cons(request, tail) => when (receipts) {
+        case List.nil => false
+        case List.cons(receipt, rest) => boolAnd(fileRequestMatches(fileReceiptRequest(receipt), request), fileTraceMatches(tail, rest))
+    }
+}
+
+public theorem fileTraceMatchesSound(expected: List<FileRequest>): (receipts: List<FileReceipt>) ->
+    fileTraceMatches(expected, receipts) == true -> List.map(receipts, fileReceiptRequest) == expected by proof {
+    @induct(expected) {
+        case List.nil => {
+            @intro(receipts)
+            when (receipts) {
+                case List.nil => { @intro(matched) @exact(refl) }
+                case List.cons(receipt, rest) => { @intro(impossible) when (impossible) {} }
+            }
+        }
+        case List.cons(request, tail) with ih => {
+            @intro(receipts)
+            when (receipts) {
+                case List.nil => { @intro(impossible) when (impossible) {} }
+                case List.cons(receipt, rest) => {
+                    @intro(matched)
+                    @destruct(boolAndTrueIff(fileRequestMatches(fileReceiptRequest(receipt), request), fileTraceMatches(tail, rest)), And(split, combine))
+                    @destruct(split(matched), And(headMatched, tailMatched))
+                    @have(same, List.cons<FileRequest>(fileReceiptRequest(receipt), List.map(rest, fileReceiptRequest)) ==
+                        List.cons<FileRequest>(request, tail)) {
+                        @rewrite(fileRequestMatchesSound(fileReceiptRequest(receipt), request, headMatched))
+                        @rewrite(ih(rest, tailMatched))
+                        @exact(refl)
+                    }
+                    @exact(same)
+                }
+            }
+        }
+    }
+}

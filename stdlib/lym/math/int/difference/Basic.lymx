@@ -1,0 +1,103 @@
+package lym.math.int.difference
+
+import lym.math.int.*
+
+import lym.core.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+
+public theorem intDifferenceZeroRight(positive: Nat): intFromDifference(positive, Zero) == Int.NonNeg(positive) by proof {
+    when (positive) { case Zero => @exact(refl) case Succ(previous) => @exact(refl) }
+}
+
+public theorem intDifferenceBalance(positive: Nat):
+    (negative: Nat) -> plus(intPositivePart(intFromDifference(positive, negative)), negative) ==
+        plus(intNegativePart(intFromDifference(positive, negative)), positive) by proof {
+    @induct(positive) {
+        case Zero => {
+            @intro(negative) when (negative) {
+                case Zero => @exact(refl)
+                case Succ(previous) => { @rewrite(plusZeroRight(previous)) @exact(refl) }
+            }
+        }
+        case Succ(previousPositive) with ih => {
+            @intro(negative) when (negative) {
+                case Zero => { @rewrite(plusZeroRight(previousPositive)) @exact(refl) }
+                case Succ(previousNegative) => {
+                    @rewrite(plusSuccRight(intPositivePart(intFromDifference(previousPositive, previousNegative)), previousNegative))
+                    @rewrite(plusSuccRight(intNegativePart(intFromDifference(previousPositive, previousNegative)), previousPositive))
+                    @rewrite(ih(previousNegative))
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+public theorem intDifferenceShift(offset: Nat):
+    (positive: Nat) -> (negative: Nat) -> intFromDifference(plus(offset, positive), plus(offset, negative)) ==
+        intFromDifference(positive, negative) by proof {
+    @induct(offset) {
+        case Zero => { @intro(positive) @intro(negative) @exact(refl) }
+        case Succ(previous) with ih => { @intro(positive) @intro(negative) @exact(ih(positive, negative)) }
+    }
+}
+
+public theorem intDifferenceEq(positive: Nat, negative: Nat, otherPositive: Nat, otherNegative: Nat,
+    balance: plus(positive, otherNegative) == plus(negative, otherPositive)):
+    intFromDifference(positive, negative) == intFromDifference(otherPositive, otherNegative) by proof {
+    @have(positiveShift, plus(otherNegative, positive) == plus(negative, otherPositive)) {
+        @rewrite(plusComm(otherNegative, positive))
+        @exact(balance)
+    }
+    @have(same, intFromDifference(plus(otherNegative, positive), plus(otherNegative, negative)) ==
+        intFromDifference(plus(negative, otherPositive), plus(negative, otherNegative))) {
+        @rewrite(positiveShift)
+        @rewrite(plusComm(otherNegative, negative))
+        @exact(refl)
+    }
+    @rewriteBack(intDifferenceShift(otherNegative, positive, negative))
+    @rewriteBack(intDifferenceShift(negative, otherPositive, otherNegative))
+    @exact(same)
+}
+
+private theorem intRegroup(a: Nat, b: Nat, c: Nat, d: Nat):
+    plus(plus(a, b), plus(c, d)) == plus(plus(a, c), plus(b, d)) by proof {
+    @rewrite(plusAssoc(a, b, plus(c, d)))
+    @rewrite(plusCommMiddle(b, c, d))
+    @rewriteBack(plusAssoc(a, c, plus(b, d)))
+    @exact(refl)
+}
+
+// These equalities are independent of any common offsets in the input pairs.
+public theorem intAddDifferences(p: Nat, n: Nat, q: Nat, m: Nat):
+    intAdd(intFromDifference(p, n), intFromDifference(q, m)) == intFromDifference(plus(p, q), plus(n, m)) by proof {
+    @have(balance,
+        plus(plus(intPositivePart(intFromDifference(p, n)), intPositivePart(intFromDifference(q, m))), plus(n, m)) ==
+        plus(plus(intNegativePart(intFromDifference(p, n)), intNegativePart(intFromDifference(q, m))), plus(p, q))) {
+        @rewrite(intRegroup(intPositivePart(intFromDifference(p, n)), intPositivePart(intFromDifference(q, m)), n, m))
+        @rewrite(intDifferenceBalance(p, n))
+        @rewrite(intDifferenceBalance(q, m))
+        @rewrite(intRegroup(intNegativePart(intFromDifference(p, n)), intNegativePart(intFromDifference(q, m)), p, q))
+        @exact(refl)
+    }
+    @exact(intDifferenceEq(plus(intPositivePart(intFromDifference(p, n)), intPositivePart(intFromDifference(q, m))),
+        plus(intNegativePart(intFromDifference(p, n)), intNegativePart(intFromDifference(q, m))), plus(p, q), plus(n, m), balance))
+}
+
+public theorem intNegDifference(positive: Nat, negative: Nat):
+    intNeg(intFromDifference(positive, negative)) == intFromDifference(negative, positive) by proof {
+    @exact(intDifferenceEq(intNegativePart(intFromDifference(positive, negative)),
+        intPositivePart(intFromDifference(positive, negative)), negative, positive,
+        eqSym(plus(intPositivePart(intFromDifference(positive, negative)), negative),
+            plus(intNegativePart(intFromDifference(positive, negative)), positive), intDifferenceBalance(positive, negative))))
+}
+
+public theorem intSubDifferences(p: Nat, n: Nat, q: Nat, m: Nat):
+    intSub(intFromDifference(p, n), intFromDifference(q, m)) == intFromDifference(plus(p, m), plus(n, q)) by proof {
+    @have(expand, intSub(intFromDifference(p, n), intFromDifference(q, m)) ==
+        intAdd(intFromDifference(p, n), intNeg(intFromDifference(q, m)))) { @exact(refl) }
+    @rewrite(expand)
+    @rewrite(intNegDifference(q, m))
+    @exact(intAddDifferences(p, n, m, q))
+}

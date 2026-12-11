@@ -1,0 +1,145 @@
+package lym.collections.map.indexed
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+
+universe u, v
+
+public inductive class KeyPosition: Type {
+    case before: KeyPosition
+    case same: KeyPosition
+    case after: KeyPosition
+}
+
+public fun reversePosition(value: KeyPosition): KeyPosition #transparent = when (value) {
+    case KeyPosition.before => KeyPosition.after
+    case KeyPosition.same => KeyPosition.same
+    case KeyPosition.after => KeyPosition.before
+}
+
+public interface KeyOrder<K: Type u> {
+    public fun compare(left: K, right: K): KeyPosition
+    public theorem self(key: K): compare(key, key) == KeyPosition.same
+    public theorem sameIsEqual(left: K, right: K): compare(left, right) == KeyPosition.same -> left == right
+    public theorem reversed(left: K, right: K): compare(right, left) == reversePosition(compare(left, right))
+    public theorem beforeTransitive(left: K, middle: K, right: K):
+        compare(left, middle) == KeyPosition.before -> compare(middle, right) == KeyPosition.before ->
+        compare(left, right) == KeyPosition.before
+}
+
+private inductive class PositionCases<value: KeyPosition>: Prop {
+    case before(exact: value == KeyPosition.before): PositionCases<value>
+    case same(exact: value == KeyPosition.same): PositionCases<value>
+    case after(exact: value == KeyPosition.after): PositionCases<value>
+}
+
+private theorem positionCases(value: KeyPosition): PositionCases<value> by proof {
+    when (value) {
+        case KeyPosition.before => @exact(PositionCases.before<KeyPosition.before>(eqRefl(KeyPosition.before)))
+        case KeyPosition.same => @exact(PositionCases.same<KeyPosition.same>(eqRefl(KeyPosition.same)))
+        case KeyPosition.after => @exact(PositionCases.after<KeyPosition.after>(eqRefl(KeyPosition.after)))
+    }
+}
+
+public inductive class OrderedMap<K: Type u, V: Type v, order: KeyOrder.{u}<K>>: Type max(u, v) {
+    private case empty: OrderedMap<K, V, order>
+    private case node(left: OrderedMap<K, V, order>, key: K, value: V, right: OrderedMap<K, V, order>): OrderedMap<K, V, order>
+}
+
+public fun <K: Type u, V: Type v> orderedEmpty(context order: KeyOrder.{u}<K>): OrderedMap<K, V, order> =
+    OrderedMap.empty<K, V, order>
+
+public fun <K: Type u, V: Type v> orderedLookup(context order: KeyOrder.{u}<K>, entries: OrderedMap<K, V, order>, key: K): Option<V> =
+    when (entries) {
+        case OrderedMap.empty => Option.none<V>
+        case OrderedMap.node(left, stored, value, right) => when (order.compare(key, stored)) {
+            case KeyPosition.before => orderedLookup(order, left, key)
+            case KeyPosition.same => Option.some<V>(value)
+            case KeyPosition.after => orderedLookup(order, right, key)
+        }
+    }
+
+public fun <K: Type u, V: Type v> orderedInsert(context order: KeyOrder.{u}<K>, entries: OrderedMap<K, V, order>, key: K, value: V):
+    OrderedMap<K, V, order> = when (entries) {
+    case OrderedMap.empty => OrderedMap.node<K, V, order>(OrderedMap.empty<K, V, order>, key, value, OrderedMap.empty<K, V, order>)
+    case OrderedMap.node(left, stored, old, right) => when (order.compare(key, stored)) {
+        case KeyPosition.before => OrderedMap.node<K, V, order>(orderedInsert(order, left, key, value), stored, old, right)
+        case KeyPosition.same => OrderedMap.node<K, V, order>(left, stored, value, right)
+        case KeyPosition.after => OrderedMap.node<K, V, order>(left, stored, old, orderedInsert(order, right, key, value))
+    }
+}
+
+public theorem orderedLookupInsertTarget<K: Type u, V: Type v>(order: KeyOrder.{u}<K>, entries: OrderedMap<K, V, order>, key: K, value: V):
+    orderedLookup(order, orderedInsert(order, entries, key, value), key) == Option.some<V>(value) by proof {
+    @induct(entries) {
+        case OrderedMap.empty => { @rewrite(order.self(key)) @exact(refl) }
+        case OrderedMap.node(left, stored, old, right) with leftIH, rightIH => when (positionCases(order.compare(key, stored))) {
+            case PositionCases.before(path) => { @rewrite(path) @rewrite(path) @exact(leftIH) }
+            case PositionCases.same(path) => { @rewrite(path) @rewrite(path) @exact(refl) }
+            case PositionCases.after(path) => { @rewrite(path) @rewrite(path) @exact(rightIH) }
+        }
+    }
+}
+
+public theorem orderedLookupInsertOther<K: Type u, V: Type v>(order: KeyOrder.{u}<K>, entries: OrderedMap<K, V, order>, key: K, value: V,
+    query: K, different: Not<query == key>):
+    orderedLookup(order, orderedInsert(order, entries, key, value), query) == orderedLookup(order, entries, query) by proof {
+    @induct(entries) {
+        case OrderedMap.empty => when (positionCases(order.compare(query, key))) {
+            case PositionCases.before(path) => { @rewrite(path) @exact(refl) }
+            case PositionCases.after(path) => { @rewrite(path) @exact(refl) }
+            case PositionCases.same(path) => {
+                @have(impossible, False) { @exact(different(order.sameIsEqual(query, key)(path))) }
+                when (impossible) {}
+            }
+        }
+        case OrderedMap.node(left, stored, old, right) with leftIH, rightIH =>
+            when (positionCases(order.compare(key, stored))) {
+                case PositionCases.before(path) => {
+                    @rewrite(path)
+                    when (positionCases(order.compare(query, stored))) {
+                        case PositionCases.before(found) => { @rewrite(found) @exact(leftIH) }
+                        case PositionCases.same(found) => { @rewrite(found) @exact(refl) }
+                        case PositionCases.after(found) => { @rewrite(found) @exact(refl) }
+                    }
+                }
+                case PositionCases.after(path) => {
+                    @rewrite(path)
+                    when (positionCases(order.compare(query, stored))) {
+                        case PositionCases.before(found) => { @rewrite(found) @exact(refl) }
+                        case PositionCases.same(found) => { @rewrite(found) @exact(refl) }
+                        case PositionCases.after(found) => { @rewrite(found) @exact(rightIH) }
+                    }
+                }
+                case PositionCases.same(path) => {
+                    @rewrite(path)
+                    when (positionCases(order.compare(query, stored))) {
+                        case PositionCases.before(found) => { @rewrite(found) @exact(refl) }
+                        case PositionCases.after(found) => { @rewrite(found) @exact(refl) }
+                        case PositionCases.same(found) => {
+                            @have(impossible, False) {
+                                @exact(different(eqTrans(query, stored, key, order.sameIsEqual(query, stored)(found),
+                                    eqSym(key, stored, order.sameIsEqual(key, stored)(path)))))
+                            }
+                            when (impossible) {}
+                        }
+                    }
+                }
+            }
+    }
+}
+
+private fun <K: Type u, V: Type v> entriesBefore(order: KeyOrder.{u}<K>, entries: OrderedMap<K, V, order>,
+    tail: List.{max(u, v)}<Pair.{u + 1, v + 1}<K, V>>):
+    List.{max(u, v)}<Pair.{u + 1, v + 1}<K, V>> =
+    when (entries) {
+        case OrderedMap.empty => tail
+        case OrderedMap.node(left, key, value, right) => entriesBefore(order, left,
+            List.cons.{max(u, v)}<Pair.{u + 1, v + 1}<K, V>>(
+                Pair.{u + 1, v + 1}<K, V>(key, value), entriesBefore(order, right, tail)))
+    }
+
+public fun <K: Type u, V: Type v> orderedEntries(context order: KeyOrder.{u}<K>, entries: OrderedMap<K, V, order>):
+    List.{max(u, v)}<Pair.{u + 1, v + 1}<K, V>> =
+    entriesBefore(order, entries, List.nil.{max(u, v)}<Pair.{u + 1, v + 1}<K, V>>)

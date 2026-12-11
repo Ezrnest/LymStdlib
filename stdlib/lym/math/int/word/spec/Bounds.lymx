@@ -1,0 +1,111 @@
+package lym.math.int.word.spec
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.logic.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem wordNatLePlusLeft(a: Nat): (b: Nat) -> (extra: Nat) ->
+    natLe(a, b) -> natLe(plus(extra, a), plus(extra, b)) by proof {
+    @intro(b) @intro(extra)
+    @induct(extra) {
+        case Zero => { @intro(bound) @exact(bound) }
+        case Succ(tail) with ih => @exact(ih)
+    }
+}
+
+public theorem wordNatLePlusRight(a: Nat, b: Nat, extra: Nat): natLe(a, b) ->
+    natLe(plus(a, extra), plus(b, extra)) by proof {
+    @intro(bound)
+    @rewrite(plusComm(a, extra))
+    @rewrite(plusComm(b, extra))
+    @exact(wordNatLePlusLeft(a, b, extra, bound))
+}
+
+public theorem wordNatLeAdd(a: Nat, b: Nat, c: Nat, d: Nat):
+    natLe(a, b) -> natLe(c, d) -> natLe(plus(a, c), plus(b, d)) by proof {
+    @intro(first) @intro(second)
+    @exact(natLeTransitive(plus(a, c), plus(b, c), plus(b, d),
+        wordNatLePlusRight(a, b, c, first), wordNatLePlusLeft(c, d, b, second)))
+}
+
+public theorem wordNatLeMultiplyLeft(a: Nat, b: Nat, factor: Nat): natLe(a, b) ->
+    natLe(times(factor, a), times(factor, b)) by proof {
+    @induct(factor) {
+        case Zero => { @intro(bound) @exact(natLeReflexive(Zero)) }
+        case Succ(tail) with ih => {
+            @intro(bound)
+            @exact(wordNatLeAdd(a, b, times(tail, a), times(tail, b), bound, ih(bound)))
+        }
+    }
+}
+
+public theorem wordNatStep(value: Nat): natLe(value, Succ(value)) by proof {
+    @induct(value) {
+        case Zero => @exact(True.intro)
+        case Succ(previous) with ih => @exact(ih)
+    }
+}
+
+public theorem wordNatDropSucc(lower: Nat, upper: Nat): natLe(Succ(lower), upper) -> natLe(lower, upper) by proof {
+    @intro(bound)
+    @exact(natLeTransitive(lower, Succ(lower), upper, wordNatStep(lower), bound))
+}
+
+private theorem wordUnsignedConsBound(head: Bool, tail: Nat, weight: Nat):
+    natLe(Succ(tail), weight) -> natLe(Succ(plus(wordBitValue(head), plus(tail, tail))), plus(weight, weight)) by proof {
+    when (head) {
+        case false => {
+            @intro(bound)
+            @exact(wordNatLeAdd(Succ(tail), weight, tail, weight, bound, wordNatDropSucc(tail, weight, bound)))
+        }
+        case true => {
+            @intro(bound)
+            @have(reorder, plus(Succ(tail), Succ(tail)) == Succ(Succ(plus(tail, tail)))) {
+                @rewrite(plusSuccRight(tail, tail))
+                @exact(refl)
+            }
+            @exact(subst({ value: Nat -> natLe(value, plus(weight, weight)) }, plus(Succ(tail), Succ(tail)),
+                Succ(Succ(plus(tail, tail))), reorder,
+                wordNatLeAdd(Succ(tail), weight, Succ(tail), weight, bound, bound)))
+        }
+    }
+}
+
+public theorem wordUnsignedBelowWeight(width: Nat): (bits: Vec<Bool, width>) ->
+    natLe(Succ(wordUnsigned(width, bits)), wordWeight(width)) by proof {
+    @induct(width) {
+        case Zero => { @intro(bits) @exact(natLeReflexive(Succ(Zero))) }
+        case Succ(tail) with ih => {
+            @intro(bits)
+            @exact(wordUnsignedConsBound(vecHead(bits), wordUnsigned(tail, vecTail(bits)), wordWeight(tail), ih(vecTail(bits))))
+        }
+    }
+}
+
+public theorem wordWeightMultiply(left: Nat): (right: Nat) ->
+    wordWeight(plus(left, right)) == times(wordWeight(left), wordWeight(right)) by proof {
+    @induct(left) {
+        case Zero => {
+            @intro(right)
+            @rewrite(plusZeroRight(wordWeight(right)))
+            @exact(refl)
+        }
+        case Succ(tail) with ih => {
+            @intro(right)
+            @rewrite(wordWeightSucc(plus(tail, right)))
+            @rewrite(wordWeightSucc(tail))
+            @rewrite(timesPlusLeft(wordWeight(tail), wordWeight(tail), wordWeight(right)))
+            @rewrite(ih(right))
+            @exact(refl)
+        }
+    }
+}

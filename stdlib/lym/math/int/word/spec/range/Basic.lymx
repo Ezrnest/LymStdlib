@@ -1,0 +1,79 @@
+package lym.math.int.word.spec.range
+
+import lym.math.int.difference.*
+import lym.core.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+private fun wordIntegerWithin(weight: Nat, value: Int): Prop #transparent = when (value) {
+    case Int.NonNeg(magnitude) => natLe(Succ(magnitude), weight)
+    case Int.NegSucc(previous) => natLe(Succ(previous), weight)
+}
+
+// The sign is stored separately from width low bits, giving [-2^width, 2^width).
+public fun wordIntegerInRange(width: Nat, value: Int): Prop #transparent = wordIntegerWithin(wordWeight(width), value)
+
+private theorem wordIntegerWithinSucc(weight: Nat, value: Int):
+    wordIntegerWithin(weight, value) -> wordIntegerWithin(Succ(weight), value) by proof {
+    when (value) {
+        case Int.NonNeg(magnitude) => {
+            @intro(bound)
+            @exact(natLeTransitive(Succ(magnitude), weight, Succ(weight), bound, wordNatStep(weight)))
+        }
+        case Int.NegSucc(previous) => {
+            @intro(bound)
+            @exact(natLeTransitive(Succ(previous), weight, Succ(weight), bound, wordNatStep(weight)))
+        }
+    }
+}
+
+private theorem wordIntegerWithinPositive(unsigned: Nat, weight: Nat):
+    natLe(Succ(unsigned), weight) -> wordIntegerWithin(weight, intFromDifference(unsigned, Zero)) by proof {
+    @intro(bound)
+    @rewrite(intDifferenceZeroRight(unsigned))
+    @exact(bound)
+}
+
+private theorem wordIntegerWithinNegative(unsigned: Nat): (weight: Nat) ->
+    natLe(Succ(unsigned), weight) -> wordIntegerWithin(weight, intFromDifference(unsigned, weight)) by proof {
+    @induct(unsigned) {
+        case Zero => {
+            @intro(weight)
+            when (weight) {
+                case Zero => { @intro(bound) when (bound) {} }
+                case Succ(previous) => { @intro(bound) @exact(natLeReflexive(Succ(previous))) }
+            }
+        }
+        case Succ(tail) with ih => {
+            @intro(weight)
+            when (weight) {
+                case Zero => { @intro(bound) when (bound) {} }
+                case Succ(previous) => {
+                    @intro(bound)
+                    @exact(wordIntegerWithinSucc(previous, intFromDifference(tail, previous), ih(previous, bound)))
+                }
+            }
+        }
+    }
+}
+
+public theorem wordIntegerInOwnRange<width: Nat>(value: SignedWord<width>):
+    wordIntegerInRange(width, wordInteger(value)) by proof {
+    when (value) {
+        case SignedWord(bits, negative) => {
+            when (negative) {
+                case false => @exact(wordIntegerWithinPositive(wordUnsigned(width, bits), wordWeight(width),
+                    wordUnsignedBelowWeight(width, bits)))
+                case true => @exact(wordIntegerWithinNegative(wordUnsigned(width, bits), wordWeight(width),
+                    wordUnsignedBelowWeight(width, bits)))
+            }
+        }
+    }
+}

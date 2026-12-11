@@ -1,0 +1,38 @@
+package lym.math.int.word.spec.addition.range
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.addition.*
+import lym.math.int.word.spec.addition.failure.*
+import lym.math.int.word.spec.conversion.range.*
+import lym.math.int.word.spec.range.*
+
+private theorem wordAddCheckedInRange<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, kept: SignedWord<width>,
+    added: wordAddChecked(left, right) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordIntegerInRange(width, intAdd(wordInteger(left), wordInteger(right))) by proof {
+    @rewriteBack(wordAddCheckedExact(left, right, kept, added))
+    @exact(wordIntegerInOwnRange(kept))
+}
+
+private theorem wordSubCheckedInRange<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, kept: SignedWord<width>,
+    subtracted: wordSubChecked(left, right) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordIntegerInRange(width, intSub(wordInteger(left), wordInteger(right))) by proof {
+    @rewriteBack(wordSubCheckedExact(left, right, kept, subtracted))
+    @exact(wordIntegerInOwnRange(kept))
+}
+
+public theorem wordAddCheckedFitsExactlyInRange<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    Iff<wordAddChecked(left, right).isOk() == true, wordIntegerInRange(width, intAdd(wordInteger(left), wordInteger(right)))> by proof {
+    @exact(wordResultFitsExactlyInRange(wordAddChecked(left, right), intAdd(wordInteger(left), wordInteger(right)),
+        wordAddCheckedInRange<width>(left, right), wordAddCheckedErrorBound<width>(left, right)))
+}
+
+public theorem wordSubCheckedFitsExactlyInRange<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    Iff<wordSubChecked(left, right).isOk() == true, wordIntegerInRange(width, intSub(wordInteger(left), wordInteger(right)))> by proof {
+    @exact(wordResultFitsExactlyInRange(wordSubChecked(left, right), intSub(wordInteger(left), wordInteger(right)),
+        wordSubCheckedInRange<width>(left, right), wordSubCheckedErrorBound<width>(left, right)))
+}

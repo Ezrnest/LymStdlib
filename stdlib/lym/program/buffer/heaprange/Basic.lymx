@@ -1,0 +1,28 @@
+package lym.program.buffer.heaprange
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.listSize
+import lym.collections.update.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.program.buffer.*
+import lym.program.buffer.range.*
+
+public fun <A: Type> bufferHeapFillRange(heap: BufferHeap<A>, id: Nat, start: Nat, count: Nat, value: A): BufferHeap<A>
+    #requires (live) { listInBounds(heap, id) }
+    #requires (bounded) { natLe(plus(start, count), listSize(listGet(heap, id, live))) }
+    #ensures { Exists<List<A>, { updated: List<A> ->
+        And<sameExceptAt(heap, result, id, updated),
+            bufferRangeFilled(listGet(heap, id, live), updated, start, count, value)> }> } by proof {
+        @have(changed, bufferRangeFilled(listGet(heap, id, live), updated, start, count, value)) {
+            @exact(bufferFillRangeSound(listGet(heap, id, live), start, count, value, bounded))
+        }
+        @exact(Exists(updated, And(replaceAt.ensures(heap, Size(id), updated), changed)))
+    }
+= {
+    val contents = listGet(heap, id, live)
+    val updated = bufferFillRange(contents, start, count, value, bounded)
+    return replaceAt(heap, Size(id), updated)
+}

@@ -1,0 +1,90 @@
+package lym.math.nat.power
+
+import lym.core.*
+import lym.logic.*
+import lym.math.nat.*
+import lym.math.nat.division.*
+import lym.math.nat.order.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public theorem natModEqPow(modulus: Nat, left: Nat, right: Nat, same: NatModEq<modulus, left, right>, exponent: Nat):
+    NatModEq<modulus, natPow(left, exponent), natPow(right, exponent)> by proof {
+    @induct(exponent) {
+        case Zero => @exact(natModEqRefl(modulus, Succ(Zero)))
+        case Succ(previous) with ih => {
+            @exact(natModEqTimes(modulus, left, natPow(left, previous), right, natPow(right, previous), same, ih))
+        }
+    }
+}
+
+public theorem natBinaryHalfDecreases(value: Nat, half: Nat, digit: Nat,
+    split: value == plus(times(Succ(Succ(Zero)), half), digit), positive: Lt<Zero, value>): Lt<half, value> by proof {
+    when (half) {
+        case Zero => { @intro(decomposition) @exact(positive) }
+        case Succ(previous) => {
+            @intro(decomposition)
+            @have(rearranged, value == plus(Succ(plus(previous, digit)), Succ(previous))) {
+                @rewrite(decomposition)
+                @rewrite(plusZeroRight(Succ(previous)))
+                @rewrite(plusAssoc(Succ(previous), Succ(previous), digit))
+                @exact(plusComm(Succ(previous), Succ(plus(previous, digit))))
+            }
+            @rewrite(rearranged)
+            @exact(natLeAddRight(Succ(Zero), Succ(plus(previous, digit)), Succ(previous), True.intro))
+        }
+    }
+}
+
+public theorem natBinaryDigitOne(previous: Nat, small: Lt<Succ(previous), Succ(Succ(Zero))>): Succ(previous) == Succ(Zero) by proof {
+    when (previous) {
+        case Zero => { @intro(bound) @exact(refl) }
+        case Succ(earlier) => {
+            @intro(bound)
+            when (bound) {}
+        }
+    }
+}
+
+private theorem natPowDouble(base: Nat, half: Nat):
+    natPow(base, times(Succ(Succ(Zero)), half)) == natPow(times(base, base), half) by proof {
+    @induct(half) {
+        case Zero => @exact(refl)
+        case Succ(previous) with ih => {
+            @have(exponentStep, times(Succ(Succ(Zero)), Succ(previous)) ==
+                Succ(Succ(times(Succ(Succ(Zero)), previous)))) {
+                @exact(timesSuccRight(Succ(Succ(Zero)), previous))
+            }
+            @have(squareStep, natPow(base, Succ(Succ(times(Succ(Succ(Zero)), previous)))) ==
+                natPow(times(base, base), Succ(previous))) {
+                @rewriteBack(timesAssoc(base, base, natPow(base, times(Succ(Succ(Zero)), previous))))
+                @rewrite(ih)
+                @exact(refl)
+            }
+            @exact(eqTrans(natPow(base, times(Succ(Succ(Zero)), Succ(previous))),
+                natPow(base, Succ(Succ(times(Succ(Succ(Zero)), previous)))), natPow(times(base, base), Succ(previous)),
+                congrArg({ exponent: Nat -> natPow(base, exponent) }, times(Succ(Succ(Zero)), Succ(previous)),
+                    Succ(Succ(times(Succ(Succ(Zero)), previous))), exponentStep), squareStep))
+        }
+    }
+}
+
+public theorem natPowBinaryEven(base: Nat, accumulator: Nat, exponent: Nat, half: Nat,
+    split: exponent == plus(times(Succ(Succ(Zero)), half), Zero)):
+    times(accumulator, natPow(base, exponent)) == times(accumulator, natPow(times(base, base), half)) by proof {
+    @rewrite(split)
+    @rewrite(plusZeroRight(times(Succ(Succ(Zero)), half)))
+    @rewrite(natPowDouble(base, half))
+    @exact(refl)
+}
+
+public theorem natPowBinaryOdd(base: Nat, accumulator: Nat, exponent: Nat, half: Nat,
+    split: exponent == plus(times(Succ(Succ(Zero)), half), Succ(Zero))):
+    times(accumulator, natPow(base, exponent)) == times(times(accumulator, base), natPow(times(base, base), half)) by proof {
+    @rewrite(split)
+    @rewrite(plusSuccRight(times(Succ(Succ(Zero)), half), Zero))
+    @rewrite(plusZeroRight(times(Succ(Succ(Zero)), half)))
+    @rewrite(natPowDouble(base, half))
+    @rewrite(timesAssoc(accumulator, base, natPow(times(base, base), half)))
+    @exact(refl)
+}

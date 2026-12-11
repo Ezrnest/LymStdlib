@@ -1,0 +1,20 @@
+package lym.math.int.word.spec.product
+
+import lym.math.int.intMul
+import lym.collections.*
+import lym.core.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.multiplication.checked.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.conversion.*
+import lym.math.int.word.spec.multiplication.*
+import lym.core.Nat.Succ
+
+public theorem wordMulCheckedExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>, kept: SignedWord<width>,
+    success: wordMulChecked(left, right) == Result.ok<SignedWord<width>, WordRangeFailure>(kept)):
+    wordInteger(kept) == intMul(wordInteger(left), wordInteger(right)) by proof {
+    @exact(wordNarrowResultExact<width, Succ(width)>(wordMulWide(left, right),
+        intMul(wordInteger(left), wordInteger(right)), kept, wordMulWideExact(left, right), success))
+}

@@ -1,0 +1,90 @@
+package lym.math.int.word.spec.comparison
+
+import lym.collections.vector.*
+
+import lym.collections.*
+import lym.core.*
+import lym.logic.bool.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+
+private fun <width: Nat> wordBorrow(value: WordCarry<width>): Bool = when (value) {
+    case WordCarry(bits, carry) => boolNot(carry)
+}
+
+private theorem wordBorrowPush<width: Nat>(value: WordCarry<width>, bit: Bool):
+    wordBorrow(wordCarryPush(value, bit)) == wordBorrow(value) by proof {
+    when (value) { case WordCarry(bits, carry) => @exact(refl) }
+}
+
+private theorem nextBorrow(left: Bool, right: Bool, carry: Bool):
+    (if (boolXor(left, right)) right else boolNot(carry)) ==
+    boolNot(wordCarryBit(left, boolNot(right), carry)) by proof {
+    when (left) {
+        case false => when (right) {
+            case false => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+            case true => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+        }
+        case true => when (right) {
+            case false => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+            case true => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+        }
+    }
+}
+
+private theorem unsignedLessFromBorrow(width: Nat):
+    (left: Vec<Bool, width>) -> (right: Vec<Bool, width>) -> (carry: Bool) ->
+    wordUnsignedLess(width, left, right, boolNot(carry)) ==
+    wordBorrow(wordRippleCarry(width, left, right, true, carry)) by proof {
+    @induct(width) {
+        case Zero => { @intro(left) @intro(right) @intro(carry) @exact(refl) }
+        case Succ(remaining) with ih => {
+            @intro(left) @intro(right) @intro(carry)
+            @have(step, wordUnsignedLess(remaining, vecTail(left), vecTail(right),
+                if (boolXor(vecHead(left), vecHead(right))) vecHead(right) else boolNot(carry)) ==
+                wordBorrow(wordCarryPush(wordRippleCarry(remaining, vecTail(left), vecTail(right), true,
+                    wordCarryBit(vecHead(left), boolNot(vecHead(right)), carry)),
+                    wordSumBit(vecHead(left), boolNot(vecHead(right)), carry)))) {
+                @rewrite(nextBorrow(vecHead(left), vecHead(right), carry))
+                @rewrite(wordBorrowPush(wordRippleCarry(remaining, vecTail(left), vecTail(right), true,
+                    wordCarryBit(vecHead(left), boolNot(vecHead(right)), carry)),
+                    wordSumBit(vecHead(left), boolNot(vecHead(right)), carry)))
+                @exact(ih(vecTail(left), vecTail(right), wordCarryBit(vecHead(left), boolNot(vecHead(right)), carry)))
+            }
+            @exact(step)
+        }
+    }
+}
+
+private theorem lessFromSignColumn<width: Nat>(low: WordCarry<width>, left: Bool, right: Bool):
+    (if (boolXor(left, right)) left else wordBorrow(low)) ==
+    wordIsNegative(wordFinishWide(low, left, boolNot(right))) by proof {
+    when (low) {
+        case WordCarry(bits, carry) => when (left) {
+            case false => when (right) {
+                case false => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+                case true => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+            }
+            case true => when (right) {
+                case false => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+                case true => when (carry) { case false => @exact(refl) case true => @exact(refl) }
+            }
+        }
+    }
+}
+
+public theorem wordLessMatchesDifference<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordLess(left, right) == wordIsNegative(wordSubWide(left, right)) by proof {
+    when (left) {
+        case SignedWord(a, signA) => when (right) {
+            case SignedWord(b, signB) => {
+                @have(exact, (if (boolXor(signA, signB)) signA else wordUnsignedLess(width, a, b, false)) ==
+                    wordIsNegative(wordFinishWide(wordRippleCarry(width, a, b, true, true), signA, boolNot(signB)))) {
+                    @rewrite(unsignedLessFromBorrow(width, a, b, true))
+                    @exact(lessFromSignColumn(wordRippleCarry(width, a, b, true, true), signA, signB))
+                }
+                @exact(exact)
+            }
+        }
+    }
+}

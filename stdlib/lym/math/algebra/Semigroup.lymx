@@ -1,0 +1,14 @@
+package lym.math.algebra
+
+public interface Semigroup<A: Type> {
+    fun op(left: A, right: A): A
+
+    theorem associativity(a: A, b: A, c: A): op(op(a, b), c) == op(a, op(b, c))
+}
+
+public interface Monoid<A: Type>: Semigroup<A> {
+    context val identity: A
+
+    theorem leftUnit(value: A): parent.op(identity, value) == value
+    theorem rightUnit(value: A): parent.op(value, identity) == value
+}

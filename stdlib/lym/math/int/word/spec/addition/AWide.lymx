@@ -1,0 +1,155 @@
+package lym.math.int.word.spec.addition
+
+import lym.math.int.difference.*
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.spec.column.*
+import lym.math.int.word.spec.value.*
+import lym.math.int.word.spec.carry.*
+import lym.math.nat.*
+import lym.logic.bool.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+// After sign extension the new sign has negative weight twice that of the
+// preceding column. This equation accounts for both sign columns at once.
+private theorem wordWeightedSignColumns(width: Nat, left: Bool, right: Bool, carry: Bool):
+    plus(wordSignWeight(width, carry), wordSignWeight(Succ(width), wordSumBit(left, right, wordCarryBit(left, right, carry)))) ==
+    plus(wordSignWeight(width, wordSumBit(left, right, carry)), plus(wordSignWeight(width, left), wordSignWeight(width, right))) by proof {
+    when (left) {
+        case false => when (right) {
+            case false => when (carry) {
+                case false => @exact(refl)
+                case true => @exact(refl)
+            }
+            case true => when (carry) {
+                case false => @exact(refl)
+                case true => { @rewrite(plusZeroRight(wordWeight(width))) @exact(refl) }
+            }
+        }
+        case true => when (right) {
+            case false => when (carry) {
+                case false => { @rewrite(plusZeroRight(wordWeight(width))) @exact(refl) }
+                case true => @exact(refl)
+            }
+            case true => when (carry) {
+                case false => @exact(refl)
+                case true => @exact(refl)
+            }
+        }
+    }
+}
+
+private theorem wordFinishWideInteger<width: Nat>(low: WordCarry<width>, negativeA: Bool, negativeB: Bool):
+    wordInteger(wordFinishWide(low, negativeA, negativeB)) ==
+    intFromDifference(wordUnsignedCarry(low), plus(wordSignWeight(width, negativeA), wordSignWeight(width, negativeB))) by proof {
+    when (low) {
+        case WordCarry(bits, carry) => {
+            @have(balance, plus(
+                wordUnsigned(Succ(width), wordAppendBit(width, bits, wordSumBit(negativeA, negativeB, carry))),
+                plus(wordSignWeight(width, negativeA), wordSignWeight(width, negativeB))) == plus(
+                wordSignWeight(Succ(width), wordSumBit(negativeA, negativeB, wordCarryBit(negativeA, negativeB, carry))),
+                wordUnsignedCarry(WordCarry<width>(bits, carry)))) {
+                @rewrite(wordUnsignedAppend(width, bits, wordSumBit(negativeA, negativeB, carry)))
+                @rewrite(plusAssoc(wordUnsigned(width, bits), wordSignWeight(width, wordSumBit(negativeA, negativeB, carry)),
+                    plus(wordSignWeight(width, negativeA), wordSignWeight(width, negativeB))))
+                @rewriteBack(wordWeightedSignColumns(width, negativeA, negativeB, carry))
+                @rewriteBack(plusAssoc(wordUnsigned(width, bits), wordSignWeight(width, carry),
+                    wordSignWeight(Succ(width), wordSumBit(negativeA, negativeB, wordCarryBit(negativeA, negativeB, carry)))))
+                @rewrite(plusComm(wordUnsignedCarry(WordCarry<width>(bits, carry)),
+                    wordSignWeight(Succ(width), wordSumBit(negativeA, negativeB, wordCarryBit(negativeA, negativeB, carry)))))
+                @exact(refl)
+            }
+            @exact(intDifferenceEq(wordUnsigned(Succ(width), wordAppendBit(width, bits, wordSumBit(negativeA, negativeB, carry))),
+                wordSignWeight(Succ(width), wordSumBit(negativeA, negativeB, wordCarryBit(negativeA, negativeB, carry))),
+                wordUnsignedCarry(WordCarry<width>(bits, carry)), plus(wordSignWeight(width, negativeA), wordSignWeight(width, negativeB)), balance))
+        }
+    }
+}
+
+public theorem wordAddWideExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordInteger(wordAddWide(left, right)) == intAdd(wordInteger(left), wordInteger(right)) by proof {
+    when (left) {
+        case SignedWord(a, negativeA) => {
+            when (right) {
+                case SignedWord(b, negativeB) => {
+                    @rewrite(wordFinishWideInteger(wordAddWithCarry(width, a, b, false), negativeA, negativeB))
+                    @rewrite(wordAddWithCarryExact(width, a, b, false))
+                    @rewrite(plusZeroRight(plus(wordUnsigned(width, a), wordUnsigned(width, b))))
+                    @rewrite(intAddDifferences(wordUnsigned(width, a), wordSignWeight(width, negativeA), wordUnsigned(width, b), wordSignWeight(width, negativeB)))
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}
+
+private theorem wordSignWeightComplement(width: Nat, negative: Bool):
+    plus(wordSignWeight(width, negative), wordSignWeight(width, boolNot(negative))) == wordWeight(width) by proof {
+    when (negative) {
+        case false => @exact(refl)
+        case true => @exact(plusZeroRight(wordWeight(width)))
+    }
+}
+
+private theorem wordSubWideDifference<width: Nat>(left: Vec<Bool, width>, right: Vec<Bool, width>, negativeA: Bool, negativeB: Bool):
+    intFromDifference(plus(plus(wordUnsigned(width, left), wordUnsignedMode(width, right, true)), Succ(Zero)),
+        plus(wordSignWeight(width, negativeA), wordSignWeight(width, boolNot(negativeB)))) ==
+    intFromDifference(plus(wordUnsigned(width, left), wordSignWeight(width, negativeB)),
+        plus(wordSignWeight(width, negativeA), wordUnsigned(width, right))) by proof {
+    @have(positive, plus(plus(plus(wordUnsigned(width, left), wordUnsignedMode(width, right, true)), Succ(Zero)),
+        plus(wordSignWeight(width, negativeA), wordUnsigned(width, right))) ==
+        plus(plus(wordUnsigned(width, left), wordSignWeight(width, negativeA)), wordWeight(width))) {
+        @rewrite(plusAssoc(wordUnsigned(width, left), wordUnsignedMode(width, right, true), Succ(Zero)))
+        @rewrite(wordRegroup(wordUnsigned(width, left), plus(wordUnsignedMode(width, right, true), Succ(Zero)),
+            wordSignWeight(width, negativeA), wordUnsigned(width, right)))
+        @rewrite(plusComm(plus(wordUnsignedMode(width, right, true), Succ(Zero)), wordUnsigned(width, right)))
+        @rewriteBack(plusAssoc(wordUnsigned(width, right), wordUnsignedMode(width, right, true), Succ(Zero)))
+        @rewrite(wordUnsignedComplement(width, right))
+        @exact(refl)
+    }
+    @have(negative, plus(plus(wordSignWeight(width, negativeA), wordSignWeight(width, boolNot(negativeB))),
+        plus(wordUnsigned(width, left), wordSignWeight(width, negativeB))) ==
+        plus(plus(wordUnsigned(width, left), wordSignWeight(width, negativeA)), wordWeight(width))) {
+        @rewrite(wordRegroup(wordSignWeight(width, negativeA), wordSignWeight(width, boolNot(negativeB)),
+            wordUnsigned(width, left), wordSignWeight(width, negativeB)))
+        @rewrite(plusComm(wordSignWeight(width, negativeA), wordUnsigned(width, left)))
+        @rewrite(plusComm(wordSignWeight(width, boolNot(negativeB)), wordSignWeight(width, negativeB)))
+        @rewrite(wordSignWeightComplement(width, negativeB))
+        @exact(refl)
+    }
+    @have(balance, plus(plus(plus(wordUnsigned(width, left), wordUnsignedMode(width, right, true)), Succ(Zero)),
+        plus(wordSignWeight(width, negativeA), wordUnsigned(width, right))) ==
+        plus(plus(wordSignWeight(width, negativeA), wordSignWeight(width, boolNot(negativeB))),
+            plus(wordUnsigned(width, left), wordSignWeight(width, negativeB)))) {
+        @rewrite(positive)
+        @rewrite(negative)
+        @exact(refl)
+    }
+    @exact(intDifferenceEq(plus(plus(wordUnsigned(width, left), wordUnsignedMode(width, right, true)), Succ(Zero)),
+        plus(wordSignWeight(width, negativeA), wordSignWeight(width, boolNot(negativeB))),
+        plus(wordUnsigned(width, left), wordSignWeight(width, negativeB)), plus(wordSignWeight(width, negativeA), wordUnsigned(width, right)),
+        balance))
+}
+
+public theorem wordSubWideExact<width: Nat>(left: SignedWord<width>, right: SignedWord<width>):
+    wordInteger(wordSubWide(left, right)) == intSub(wordInteger(left), wordInteger(right)) by proof {
+    when (left) {
+        case SignedWord(a, negativeA) => {
+            when (right) {
+                case SignedWord(b, negativeB) => {
+                    @rewrite(wordFinishWideInteger(wordRippleCarry(width, a, b, true, true), negativeA, boolNot(negativeB)))
+                    @rewrite(wordRippleCarryExact(width, a, b, true, true))
+                    @rewrite(intSubDifferences(wordUnsigned(width, a), wordSignWeight(width, negativeA), wordUnsigned(width, b), wordSignWeight(width, negativeB)))
+                    @exact(wordSubWideDifference(a, b, negativeA, negativeB))
+                }
+            }
+        }
+    }
+}

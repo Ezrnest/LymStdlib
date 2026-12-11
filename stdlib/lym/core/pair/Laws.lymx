@@ -1,0 +1,16 @@
+package lym.core.pair
+
+import lym.core.*
+
+universe u, v
+
+public theorem pairFirstMk<A: Sort u, B: Sort v>(first: A, second: B):
+    Pair.first(Pair<A, B>(first, second)) == first by proof { @exact(refl) }
+
+public theorem pairSecondMk<A: Sort u, B: Sort v>(first: A, second: B):
+    Pair.second(Pair<A, B>(first, second)) == second by proof { @exact(refl) }
+
+public fun <A: Sort u, B: Sort v> pairEta(pair: Pair<A, B>):
+    Pair<A, B>(Pair.first(pair), Pair.second(pair)) == pair by proof {
+    when (pair) { case Pair(first, second) => @exact(refl) }
+}

@@ -1,0 +1,5 @@
+package lym.collections.search
+
+universe u
+
+public fun <A: Type u> List<A>.find(predicate: A -> Bool): Option<A> = listFind(this, predicate)

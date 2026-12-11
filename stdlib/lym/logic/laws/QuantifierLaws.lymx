@@ -1,0 +1,208 @@
+package lym.logic.laws
+
+import lym.logic.*
+
+import lym.core.*
+
+universe u, v, w, z
+
+public theorem forall_true_iff<A: Sort u>(): Iff<A -> True, True> by proof {
+    @exact(And({ all: (A -> True) -> True.intro }, { truth: True, x: A -> True.intro }))
+}
+
+public theorem forall_true_iff'<A: Sort u>(P: A -> Prop, each: (a: A) -> Iff<P(a), True>):
+    Iff<(a: A) -> P(a), True> by proof {
+    @have(backward, True -> (a: A) -> P(a)) {
+        @intro(truth) @intro(a) @exact(andRight(P(a) -> True, True -> P(a), each(a), True.intro))
+    }
+    @exact(And({ all: ((a: A) -> P(a)) -> True.intro }, backward))
+}
+
+public theorem forall₂_true_iff<A: Sort u>(B: A -> Sort v): Iff<(a: A) -> B(a) -> True, True> by proof {
+    @exact(And({ all: ((a: A) -> B(a) -> True) -> True.intro }, { truth: True, a: A, b: B(a) -> True.intro }))
+}
+
+public theorem forall₃_true_iff<A: Sort u>(B: A -> Sort v, C: (a: A) -> B(a) -> Sort w):
+    Iff<(a: A) -> (b: B(a)) -> C(a, b) -> True, True> by proof {
+    @have(forward, ((a: A) -> (b: B(a)) -> C(a, b) -> True) -> True) { @intro(all) @exact(True.intro) }
+    @exact(And(forward, { truth: True, a: A, b: B(a), c: C(a, b) -> True.intro }))
+}
+
+// Logical case evidence suffices; no equality decision is constructed from Prop.
+public theorem andForallNeOfCases<A: Sort u>(P: A -> Prop, a: A,
+    caseEvidence: (b: A) -> Or<b == a, Not<b == a>>):
+    Iff<And<P(a), (b: A) -> Not<b == a> -> P(b)>, (b: A) -> P(b)> by proof {
+    @have(forward, And<P(a), (b: A) -> Not<b == a> -> P(b)> -> (b: A) -> P(b)) {
+        @intro(And(at, rest)) @intro(b)
+        when (caseEvidence(b)) {
+            case Or.inl(same) => @exact(subst(P, a, b, eqSym(b, a, same), at))
+            case Or.inr(different) => @exact(rest(b, different))
+        }
+    }
+    @exact(And(forward, { all: ((b: A) -> P(b)) -> And(all(a), { b: A, different: Not<b == a> -> all(b) }) }))
+}
+
+public theorem exists_apply_eq_apply'<A: Sort u, B: Sort v>(f: A -> B, a: A):
+    Exists<A, { x: A -> f(a) == f(x) }> by proof { @exact(Exists(a, eqRefl(f(a)))) }
+
+public theorem exists_apply_eq_apply2<A: Sort u, B: Sort v, C: Sort w>(f: A -> B -> C, a: A, b: B):
+    Exists<A, { x: A -> Exists<B, { y: B -> f(x, y) == f(a, b) }> }> by proof {
+    @exact(Exists(a, Exists(b, eqRefl(f(a, b)))))
+}
+
+public theorem exists_apply_eq_apply2'<A: Sort u, B: Sort v, C: Sort w>(f: A -> B -> C, a: A, b: B):
+    Exists<A, { x: A -> Exists<B, { y: B -> f(a, b) == f(x, y) }> }> by proof {
+    @exact(Exists(a, Exists(b, eqRefl(f(a, b)))))
+}
+
+public theorem exists_apply_eq_apply3<A: Sort u, B: Sort v, C: Sort w, D: Sort z>(f: A -> B -> C -> D, a: A, b: B, c: C):
+    Exists<A, { x: A -> Exists<B, { y: B -> Exists<C, { z: C -> f(x, y, z) == f(a, b, c) }> }> }> by proof {
+    @exact(Exists(a, Exists(b, Exists(c, eqRefl(f(a, b, c))))))
+}
+
+public theorem exists_apply_eq_apply3'<A: Sort u, B: Sort v, C: Sort w, D: Sort z>(f: A -> B -> C -> D, a: A, b: B, c: C):
+    Exists<A, { x: A -> Exists<B, { y: B -> Exists<C, { z: C -> f(a, b, c) == f(x, y, z) }> }> }> by proof {
+    @exact(Exists(a, Exists(b, Exists(c, eqRefl(f(a, b, c))))))
+}
+
+public theorem exists_apply_eq<A: Sort u, B: Sort v>(a: A, b: B):
+    Exists<A -> B, { f: (A -> B) -> f(a) == b }> by proof {
+    @exact(Exists({ x: A -> b }, eqRefl(b)))
+}
+
+public theorem exists_exists_and_eq_and<A: Sort u, B: Sort v>(f: A -> B, P: A -> Prop, Q: B -> Prop):
+    Iff<Exists<B, { b: B -> And<Exists<A, { a: A -> And<P(a), f(a) == b> }>, Q(b)> }>,
+        Exists<A, { a: A -> And<P(a), Q(f(a))> }>> by proof {
+    @have(forward, Exists<B, { b: B -> And<Exists<A, { a: A -> And<P(a), f(a) == b> }>, Q(b)> }> ->
+        Exists<A, { a: A -> And<P(a), Q(f(a))> }>) {
+        @intro(Exists(b, And(Exists(a, And(pa, same)), qb)))
+        @exact(Exists(a, And(pa, subst(Q, b, f(a), eqSym(f(a), b, same), qb))))
+    }
+    @have(backward, Exists<A, { a: A -> And<P(a), Q(f(a))> }> ->
+        Exists<B, { b: B -> And<Exists<A, { a: A -> And<P(a), f(a) == b> }>, Q(b)> }>) {
+        @intro(Exists(a, And(pa, qfa)))
+        @exact(Exists(f(a), And(Exists(a, And(pa, eqRefl(f(a)))), qfa)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem exists_exists_eq_and<A: Sort u, B: Sort v>(f: A -> B, P: B -> Prop):
+    Iff<Exists<B, { b: B -> And<Exists<A, { a: A -> f(a) == b }>, P(b)> }>, Exists<A, { a: A -> P(f(a)) }>> by proof {
+    @have(forward, Exists<B, { b: B -> And<Exists<A, { a: A -> f(a) == b }>, P(b)> }> -> Exists<A, { a: A -> P(f(a)) }>) {
+        @intro(Exists(b, And(Exists(a, same), pb)))
+        @exact(Exists(a, subst(P, b, f(a), eqSym(f(a), b, same), pb)))
+    }
+    @have(backward, Exists<A, { a: A -> P(f(a)) }> -> Exists<B, { b: B -> And<Exists<A, { a: A -> f(a) == b }>, P(b)> }>) {
+        @intro(Exists(a, pfa)) @exact(Exists(f(a), And(Exists(a, eqRefl(f(a))), pfa)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem exists_exists_and_exists_and_eq_and<A: Type u, B: Type v, C: Type w>(
+    f: A -> B -> C, P: A -> Prop, Q: B -> Prop, R: C -> Prop):
+    Iff<Exists<C, { c: C -> And<Exists<A, { a: A -> And<P(a), Exists<B, { b: B -> And<Q(b), f(a, b) == c> }>> }>, R(c)> }>,
+        Exists<A, { a: A -> And<P(a), Exists<B, { b: B -> And<Q(b), R(f(a, b))> }>> }>> by proof {
+    @have(forward, Exists<C, { c: C -> And<Exists<A, { a: A -> And<P(a), Exists<B, { b: B -> And<Q(b), f(a, b) == c> }>> }>, R(c)> }> ->
+        Exists<A, { a: A -> And<P(a), Exists<B, { b: B -> And<Q(b), R(f(a, b))> }>> }>) {
+        @intro(Exists(c, And(Exists(a, And(pa, Exists(b, And(qb, same)))), rc)))
+        @exact(Exists(a, And(pa, Exists(b, And(qb, subst(R, c, f(a, b), eqSym(f(a, b), c, same), rc))))))
+    }
+    @have(backward, Exists<A, { a: A -> And<P(a), Exists<B, { b: B -> And<Q(b), R(f(a, b))> }>> }> ->
+        Exists<C, { c: C -> And<Exists<A, { a: A -> And<P(a), Exists<B, { b: B -> And<Q(b), f(a, b) == c> }>> }>, R(c)> }>) {
+        @intro(Exists(a, And(pa, Exists(b, And(qb, rfab)))))
+        @exact(Exists(f(a, b), And(Exists(a, And(pa, Exists(b, And(qb, eqRefl(f(a, b)))))), rfab)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem exists_exists_exists_and_eq<A: Type u, B: Type v, C: Type w>(f: A -> B -> C, P: C -> Prop):
+    Iff<Exists<C, { c: C -> And<Exists<A, { a: A -> Exists<B, { b: B -> f(a, b) == c }> }>, P(c)> }>,
+        Exists<A, { a: A -> Exists<B, { b: B -> P(f(a, b)) }> }>> by proof {
+    @have(forward, Exists<C, { c: C -> And<Exists<A, { a: A -> Exists<B, { b: B -> f(a, b) == c }> }>, P(c)> }> ->
+        Exists<A, { a: A -> Exists<B, { b: B -> P(f(a, b)) }> }>) {
+        @intro(Exists(c, And(Exists(a, Exists(b, same)), pc)))
+        @exact(Exists(a, Exists(b, subst(P, c, f(a, b), eqSym(f(a, b), c, same), pc))))
+    }
+    @have(backward, Exists<A, { a: A -> Exists<B, { b: B -> P(f(a, b)) }> }> ->
+        Exists<C, { c: C -> And<Exists<A, { a: A -> Exists<B, { b: B -> f(a, b) == c }> }>, P(c)> }>) {
+        @intro(Exists(a, Exists(b, pfab))) @exact(Exists(f(a, b), And(Exists(a, Exists(b, eqRefl(f(a, b)))), pfab)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forall_apply_eq_imp_iff'<A: Sort u, B: Sort v>(f: A -> B, P: B -> Prop):
+    Iff<(a: A) -> (b: B) -> f(a) == b -> P(b), (a: A) -> P(f(a))> by proof {
+    @exact(And({ all: ((a: A) -> (b: B) -> f(a) == b -> P(b)), a: A -> all(a, f(a), eqRefl(f(a))) },
+        { all: ((a: A) -> P(f(a))), a: A, b: B, same: f(a) == b -> subst(P, f(a), b, same, all(a)) }))
+}
+
+public theorem forall_eq_apply_imp_iff'<A: Sort u, B: Sort v>(f: A -> B, P: B -> Prop):
+    Iff<(a: A) -> (b: B) -> b == f(a) -> P(b), (a: A) -> P(f(a))> by proof {
+    @exact(And({ all: ((a: A) -> (b: B) -> b == f(a) -> P(b)), a: A -> all(a, f(a), eqRefl(f(a))) },
+        { all: ((a: A) -> P(f(a))), a: A, b: B, same: b == f(a) -> subst(P, f(a), b, eqSym(b, f(a), same), all(a)) }))
+}
+
+public theorem And.exists(P: Prop, Q: Prop, R: And<P, Q> -> Prop):
+    Iff<Exists<And<P, Q>, R>, Exists<P, { p: P -> Exists<Q, { q: Q -> R(andIntro(P, Q, p, q)) }> }>> by proof {
+    @have(forward, Exists<And<P, Q>, R> -> Exists<P, { p: P -> Exists<Q, { q: Q -> R(andIntro(P, Q, p, q)) }> }>) {
+        @intro(Exists(h : And(p, q), property))
+        @exact(Exists(p, Exists(q, property)))
+    }
+    @have(backward, Exists<P, { p: P -> Exists<Q, { q: Q -> R(andIntro(P, Q, p, q)) }> }> -> Exists<And<P, Q>, R>) {
+        @intro(Exists(p, Exists(q, property))) @exact(Exists(And(p, q), property))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forall_and_index(P: Prop, Q: Prop, R: And<P, Q> -> Prop):
+    Iff<(h: And<P, Q>) -> R(h), (p: P) -> (q: Q) -> R(andIntro(P, Q, p, q))> by proof {
+    @have(backward, ((p: P) -> (q: Q) -> R(andIntro(P, Q, p, q))) -> (h: And<P, Q>) -> R(h)) {
+        @intro(all) @intro(And(p, q)) @exact(all(p, q))
+    }
+    @exact(And({ all: ((h: And<P, Q>) -> R(h)), p: P, q: Q -> all(And(p, q)) }, backward))
+}
+
+public theorem forall_and_index'(P: Prop, Q: Prop, R: P -> Q -> Prop):
+    Iff<(p: P) -> (q: Q) -> R(p, q), (h: And<P, Q>) -> R(andLeft(P, Q, h), andRight(P, Q, h))> by proof {
+    @exact(And(
+        { all: ((p: P) -> (q: Q) -> R(p, q)), h: And<P, Q> -> all(andLeft(P, Q, h), andRight(P, Q, h)) },
+        { all: ((h: And<P, Q>) -> R(andLeft(P, Q, h), andRight(P, Q, h))), p: P, q: Q -> all(And(p, q)) }))
+}
+
+// Only a proposition may be the witness type of these two projections.
+public theorem Exists.fst(P: Prop, Q: P -> Prop, witness: Exists<P, Q>): P by proof {
+    @destruct(witness, Exists(h, property)) @exact(h)
+}
+
+public theorem Exists.snd(P: Prop, Q: P -> Prop, witness: Exists<P, Q>): Q(Exists.fst(P, Q, witness)) by proof {
+    @destruct(witness, Exists(h, property)) @exact(property)
+}
+
+public theorem exists_iff_of_forall(P: Prop, Q: P -> Prop, each: (h: P) -> Q(h)): Iff<Exists<P, Q>, P> by proof {
+    @exact(And({ witness: Exists<P, Q> -> Exists.fst(P, Q, witness) }, { h: P -> Exists(h, each(h)) }))
+}
+
+public theorem exists_prop_of_false(P: Prop, Q: P -> Prop): Not<P> -> Not<Exists<P, Q>> by proof {
+    @intro(negative) @intro(witness) @exact(negative(Exists.fst(P, Q, witness)))
+}
+
+public theorem forall_prop_congr(P: Prop, P2: Prop, Q: P -> Prop, Q2: P -> Prop,
+    each: (h: P) -> Iff<Q(h), Q2(h)>, same: Iff<P, P2>):
+    Iff<(h: P) -> Q(h), (h2: P2) -> Q2(andRight(P -> P2, P2 -> P, same, h2))> by proof {
+    @destruct(same, And(toP2, toP))
+    @have(forward, ((h: P) -> Q(h)) -> (h2: P2) -> Q2(toP(h2))) {
+        @intro(all) @intro(h2) @destruct(each(toP(h2)), And(toQ2, toQ)) @exact(toQ2(all(toP(h2))))
+    }
+    @have(backward, ((h2: P2) -> Q2(toP(h2))) -> (h: P) -> Q(h)) {
+        @intro(all) @intro(h) @destruct(each(h), And(toQ2, toQ)) @exact(toQ(all(toP2(h))))
+    }
+    @exact(And(forward, backward))
+}
+
+// Equality of the propositions already suffices; this port needs no propExt.
+public theorem imp_congr_eq(A: Prop, B: Prop, C: Prop, D: Prop, ac: A == C, bd: B == D):
+    (A -> B) == (C -> D) by proof { @rewrite(ac) @rewrite(bd) @exact(refl) }
+
+public theorem forall_true_left(P: True -> Prop): Iff<(h: True) -> P(h), P(True.intro)> by proof {
+    @exact(And({ all: ((h: True) -> P(h)) -> all(True.intro) }, { at: P(True.intro), h: True -> at }))
+}

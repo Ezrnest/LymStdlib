@@ -1,0 +1,18 @@
+package lym.program.importrows
+
+import lym.core.*
+import lym.collections.*
+import lym.collections.update.listReplaceAt
+
+universe u
+
+public inductive class ValidatedRow<A: Type u, table: List<A>>(
+    index: Nat, value: A, valid: listInBounds(table, index)): Type u
+
+public fun <A: Type u> admitRow(table: List<A>, index: Nat, value: A): ValidatedRow<A, table>
+    #requires (valid) { listInBounds(table, index) }
+= ValidatedRow<A, table>(index, value, valid)
+
+public fun <A: Type u> commitRow(table: List<A>, row: ValidatedRow<A, table>): List<A> = when (row) {
+    case ValidatedRow(index, value, valid) => listReplaceAt(table, index, value, valid)
+}

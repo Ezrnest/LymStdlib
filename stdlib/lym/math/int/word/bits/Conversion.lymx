@@ -1,0 +1,45 @@
+package lym.math.int.word.bits
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+// Remove high zeroes from a little-endian word. The empty list represents zero.
+public fun wordTrimBit(bit: Bool, tail: List<Bool>): List<Bool> #transparent = when (bit) {
+    case true => List.cons<Bool>(true, tail)
+    case false => when (tail) {
+        case List.nil => List.nil<Bool>
+        case List.cons(head, rest) => List.cons<Bool>(false, tail)
+    }
+}
+
+public fun <width: Nat> wordTrimBits(bits: Vec<Bool, width>): List<Bool> #transparent = when (bits) {
+    case Vec.nil => List.nil<Bool>
+    case Vec.cons(k, bit, tail) => wordTrimBit(bit, wordTrimBits(tail))
+}
+
+public fun wordListAllZero(bits: List<Bool>): Bool #transparent = when (bits) {
+    case List.nil => true
+    case List.cons(head, tail) => if (head) false else wordListAllZero(tail)
+}
+
+// Fit the significant bits into the requested width, padding with high zeros.
+// An excess set bit is rejected instead of truncating its magnitude.
+public fun <width: Nat> wordPadBit(bit: Bool, tail: Option<Vec<Bool, width>>): Option<Vec<Bool, Succ(width)>> #transparent = when (tail) {
+    case Option.none => Option.none<Vec<Bool, Succ(width)>>
+    case Option.some(bits) => Option.some<Vec<Bool, Succ(width)>>(Vec.cons<Bool, width>(bit, bits))
+}
+
+public fun wordPadBits(width: Nat, bits: List<Bool>): Option<Vec<Bool, width>> #transparent = when (width) {
+    case Zero => {
+        if (wordListAllZero(bits)) Option.some<Vec<Bool, Zero>>(Vec.nil<Bool>)
+        else Option.none<Vec<Bool, Zero>>
+    }
+    case Succ(rest) => when (bits) {
+        case List.nil => Option.some<Vec<Bool, Succ(rest)>>(vecReplicate(Succ(rest), false))
+        case List.cons(head, tail) => wordPadBit(head, wordPadBits(rest, tail))
+    }
+}

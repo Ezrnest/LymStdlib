@@ -1,0 +1,9 @@
+package lym.logic.laws
+
+import lym.logic.*
+
+universe u
+
+// The law carried by Std.Commutative, represented as explicit evidence.
+public type Commutative(A: Sort u, operation: A -> A -> A) =
+    (left: A) -> (right: A) -> operation(left, right) == operation(right, left)

@@ -1,0 +1,72 @@
+package lym.math.int.word.spec.multiplication
+
+import lym.collections.vector.*
+
+import lym.core.*
+import lym.collections.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+
+public theorem wordNegateZeroBits(width: Nat):
+    wordNegateBits(vecReplicate(width, false)) == vecReplicate(width, false) by proof {
+    @induct(width) {
+        case Zero => @exact(refl)
+        case Succ(tail) with ih => {
+            @exact(congrArg({ bits: Vec<Bool, tail> -> Vec.cons<Bool, tail>(false, bits) },
+                wordNegateBits(vecReplicate(tail, false)), vecReplicate(tail, false), ih))
+        }
+    }
+}
+
+private theorem wordPlusZeroLeftOfSum(first: Nat, second: Nat): plus(first, second) == Zero -> first == Zero by proof {
+    when (first) {
+        case Zero => { @intro(same) @exact(refl) }
+        case Succ(previous) => { @intro(impossible) when (impossible) {} }
+    }
+}
+
+private theorem wordUnsignedZeroCons(bit: Bool, tailValue: Nat):
+    plus(wordBitValue(bit), plus(tailValue, tailValue)) == Zero -> bit == false by proof {
+    when (bit) {
+        case false => { @intro(same) @exact(refl) }
+        case true => { @intro(impossible) when (impossible) {} }
+    }
+}
+
+public theorem wordUnsignedZeroBits(width: Nat): (bits: Vec<Bool, width>) ->
+    wordUnsigned(width, bits) == Zero -> bits == vecReplicate(width, false) by proof {
+    @induct(width) {
+        case Zero => { @intro(bits) when (bits) { case Vec.nil => { @intro(same) @exact(refl) } } }
+        case Succ(tail) with ih => {
+            @intro(bits)
+            when (bits) {
+                case Vec.cons(k, head, rest) => {
+                    @intro(same)
+                    @have(clear, head == false) { @exact(wordUnsignedZeroCons(head, wordUnsigned(tail, rest), same)) }
+                    @have(tailZero, wordUnsigned(tail, rest) == Zero) {
+                        @have(sumZero, plus(wordUnsigned(tail, rest), wordUnsigned(tail, rest)) == Zero) {
+                            @have(parts, plus(wordBitValue(head), plus(wordUnsigned(tail, rest), wordUnsigned(tail, rest))) ==
+                                plus(wordUnsigned(tail, rest), wordUnsigned(tail, rest))) {
+                                @rewrite(clear)
+                                @exact(refl)
+                            }
+                            @exact(eqTrans(plus(wordUnsigned(tail, rest), wordUnsigned(tail, rest)),
+                                plus(wordBitValue(head), plus(wordUnsigned(tail, rest), wordUnsigned(tail, rest))), Zero,
+                                eqSym(plus(wordBitValue(head), plus(wordUnsigned(tail, rest), wordUnsigned(tail, rest))),
+                                    plus(wordUnsigned(tail, rest), wordUnsigned(tail, rest)), parts), same))
+                        }
+                        @exact(wordPlusZeroLeftOfSum(wordUnsigned(tail, rest), wordUnsigned(tail, rest), sumZero))
+                    }
+                    @rewrite(clear)
+                    @rewrite(ih(rest, tailZero))
+                    @exact(refl)
+                }
+            }
+        }
+    }
+}

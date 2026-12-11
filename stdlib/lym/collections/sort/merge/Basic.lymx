@@ -1,0 +1,157 @@
+package lym.collections.sort.merge
+
+import lym.collections.*
+import lym.collections.sort.*
+import lym.core.*
+import lym.logic.*
+
+universe u
+
+private fun <A: Type u> listMergeHead(head: A, tail: List<A>, right: List<A>, before: A -> A -> Bool,
+    mergeTail: List<A> -> List<A>): List<A> #transparent = when (right) {
+    case List.nil => List.cons<A>(head, tail)
+    case List.cons(next, rest) => when (before(head, next)) {
+        case true => List.cons<A>(head, mergeTail(right))
+        case false => List.cons<A>(next, listMergeHead(head, tail, rest, before, mergeTail))
+    }
+}
+
+public fun <A: Type u> listMerge(left: List<A>, right: List<A>, before: A -> A -> Bool): List<A> #transparent = when (left) {
+    case List.nil => right
+    case List.cons(head, tail) => listMergeHead(head, tail, right, before,
+        { remaining: List<A> -> listMerge(tail, remaining, before) })
+}
+
+private theorem listMergeHeadPerm<A: Type u>(head: A, tail: List<A>, right: List<A>, before: A -> A -> Bool,
+    mergeTail: List<A> -> List<A>, tailPerm: (rest: List<A>) -> ListPerm<A, listAppend(tail, rest), mergeTail(rest)>):
+    ListPerm<A, listAppend(List.cons<A>(head, tail), right), listMergeHead(head, tail, right, before, mergeTail)> by proof {
+    @induct(right) {
+        case List.nil => { @rewrite(listAppendNilRight(tail)) @exact(listPermRefl(List.cons<A>(head, tail))) }
+        case List.cons(next, rest) with ih => {
+            when (boolCases(before(head, next))) {
+                case Or.inl(first) => {
+                    @rewrite(first)
+                    @exact(ListPerm.keep.{u}<A>(head, listAppend(tail, List.cons<A>(next, rest)),
+                        mergeTail(List.cons<A>(next, rest)), tailPerm(List.cons<A>(next, rest))))
+                }
+                case Or.inr(second) => {
+                    @rewrite(second)
+                    @exact(ListPerm.trans.{u}<A>(
+                        listAppend(List.cons<A>(head, tail), List.cons<A>(next, rest)),
+                        List.cons<A>(next, listAppend(List.cons<A>(head, tail), rest)),
+                        List.cons<A>(next, listMergeHead(head, tail, rest, before, mergeTail)),
+                        listPermMoveRightHead(List.cons<A>(head, tail), next, rest),
+                        ListPerm.keep.{u}<A>(next, listAppend(List.cons<A>(head, tail), rest),
+                            listMergeHead(head, tail, rest, before, mergeTail), ih)))
+                }
+            }
+        }
+    }
+}
+
+public theorem listMergePerm<A: Type u>(left: List<A>, before: A -> A -> Bool):
+    (right: List<A>) -> ListPerm<A, listAppend(left, right), listMerge(left, right, before)> by proof {
+    @induct(left) {
+        case List.nil => { @intro(right) @exact(listPermRefl(right)) }
+        case List.cons(head, tail) with ih => {
+            @intro(right)
+            @exact(listMergeHeadPerm(head, tail, right, before, { remaining: List<A> -> listMerge(tail, remaining, before) }, ih))
+        }
+    }
+}
+
+private theorem listMergeHeadAbove<A: Type u>(head: A, tail: List<A>, right: List<A>, before: A -> A -> Bool,
+    mergeTail: List<A> -> List<A>, relation: A -> A -> Prop, lower: A,
+    leftAbove: listAbove(List.cons<A>(head, tail), lower, relation),
+    tailAbove: (rest: List<A>) -> listAbove(rest, lower, relation) -> listAbove(mergeTail(rest), lower, relation)):
+    listAbove(right, lower, relation) -> listAbove(listMergeHead(head, tail, right, before, mergeTail), lower, relation) by proof {
+    @induct(right) {
+        case List.nil => { @intro(rightAbove) @exact(leftAbove) }
+        case List.cons(next, rest) with ih => {
+            @intro(rightAbove)
+            @destruct(leftAbove, And(atHead, leftRest))
+            @destruct(rightAbove, And(atNext, rightRest))
+            when (boolCases(before(head, next))) {
+                case Or.inl(first) => {
+                    @rewrite(first)
+                    @exact(And(atHead, tailAbove(List.cons<A>(next, rest), And(atNext, rightRest))))
+                }
+                case Or.inr(second) => { @rewrite(second) @exact(And(atNext, ih(rightRest))) }
+            }
+        }
+    }
+}
+
+public theorem listMergeAbove<A: Type u>(left: List<A>, before: A -> A -> Bool, relation: A -> A -> Prop, lower: A):
+    (right: List<A>) -> listAbove(left, lower, relation) -> listAbove(right, lower, relation) ->
+    listAbove(listMerge(left, right, before), lower, relation) by proof {
+    @induct(left) {
+        case List.nil => { @intro(right) @intro(leftAbove) @intro(rightAbove) @exact(rightAbove) }
+        case List.cons(head, tail) with ih => {
+            @intro(right) @intro(And(atHead, leftRest)) @intro(rightAbove)
+            @exact(listMergeHeadAbove(head, tail, right, before, { remaining: List<A> -> listMerge(tail, remaining, before) },
+                relation, lower, And(atHead, leftRest),
+                { remaining: List<A> -> { above: listAbove(remaining, lower, relation) -> ih(remaining, leftRest, above) } },
+                rightAbove))
+        }
+    }
+}
+
+private theorem listMergeHeadSorted<A: Type u>(head: A, tail: List<A>, right: List<A>, before: A -> A -> Bool,
+    mergeTail: List<A> -> List<A>, relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a),
+    leftLower: listAbove(tail, head, relation), leftSorted: listSorted(tail, relation),
+    mergeTailSorted: (rest: List<A>) -> listSorted(rest, relation) -> listSorted(mergeTail(rest), relation),
+    mergeTailAbove: (lower: A) -> (rest: List<A>) -> listAbove(tail, lower, relation) -> listAbove(rest, lower, relation) ->
+        listAbove(mergeTail(rest), lower, relation)):
+    listSorted(right, relation) -> listSorted(listMergeHead(head, tail, right, before, mergeTail), relation) by proof {
+    @induct(right) {
+        case List.nil => { @intro(rightSorted) @exact(And(leftLower, leftSorted)) }
+        case List.cons(next, rest) with ih => {
+            @intro(And(rightLower, restSorted))
+            when (boolCases(before(head, next))) {
+                case Or.inl(first) => {
+                    @rewrite(first)
+                    @have(headBeforeNext, relation(head, next)) { @exact(compareTrue(head, next, first)) }
+                    @have(headBeforeRight, listAbove(List.cons<A>(next, rest), head, relation)) {
+                        @exact(And(headBeforeNext, listAboveTrans(rest, relation, transitive, head, next, headBeforeNext, rightLower)))
+                    }
+                    @exact(And(mergeTailAbove(head, List.cons<A>(next, rest), leftLower, headBeforeRight),
+                        mergeTailSorted(List.cons<A>(next, rest), And(rightLower, restSorted))))
+                }
+                case Or.inr(second) => {
+                    @rewrite(second)
+                    @have(nextBeforeHead, relation(next, head)) { @exact(compareFalse(head, next, second)) }
+                    @have(nextBeforeLeftTail, listAbove(tail, next, relation)) {
+                        @exact(listAboveTrans(tail, relation, transitive, next, head, nextBeforeHead, leftLower))
+                    }
+                    @exact(And(listMergeHeadAbove(head, tail, rest, before, mergeTail, relation, next,
+                        And(nextBeforeHead, nextBeforeLeftTail),
+                        { remaining: List<A> -> { above: listAbove(remaining, next, relation) ->
+                            mergeTailAbove(next, remaining, nextBeforeLeftTail, above)
+                        } }, rightLower), ih(restSorted)))
+                }
+            }
+        }
+    }
+}
+
+public theorem listMergeSorted<A: Type u>(left: List<A>, before: A -> A -> Bool, relation: A -> A -> Prop,
+    transitive: (a: A) -> (b: A) -> (c: A) -> relation(a, b) -> relation(b, c) -> relation(a, c),
+    compareTrue: (a: A) -> (b: A) -> before(a, b) == true -> relation(a, b),
+    compareFalse: (a: A) -> (b: A) -> before(a, b) == false -> relation(b, a)):
+    (right: List<A>) -> listSorted(left, relation) -> listSorted(right, relation) ->
+    listSorted(listMerge(left, right, before), relation) by proof {
+    @induct(left) {
+        case List.nil => { @intro(right) @intro(leftSorted) @intro(rightSorted) @exact(rightSorted) }
+        case List.cons(head, tail) with ih => {
+            @intro(right) @intro(And(leftLower, leftSorted)) @intro(rightSorted)
+            @exact(listMergeHeadSorted(head, tail, right, before, { remaining: List<A> -> listMerge(tail, remaining, before) },
+                relation, transitive, compareTrue, compareFalse, leftLower, leftSorted,
+                { remaining: List<A> -> { sorted: listSorted(remaining, relation) -> ih(remaining, leftSorted, sorted) } },
+                { lower: A -> listMergeAbove(tail, before, relation, lower) }, rightSorted))
+        }
+    }
+}

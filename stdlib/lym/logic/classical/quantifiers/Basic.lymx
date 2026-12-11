@@ -1,0 +1,122 @@
+package lym.logic.classical.quantifiers
+
+import lym.logic.laws.*
+
+import lym.logic.*
+import lym.logic.decidable.*
+import lym.logic.decidable.quantifiers.*
+import lym.logic.classical.*
+import lym.core.*
+
+universe u
+
+private theorem quantifierDne(P: Prop, negative: Not<Not<P>>): P by proof {
+    when (excludedMiddle(P)) {
+        case Or.inl(positive) => @exact(positive)
+        case Or.inr(noP) => { @have(impossible, False) { @exact(negative(noP)) } when (impossible) {} }
+    }
+}
+
+public theorem not_forall<A: Sort u>(P: A -> Prop):
+    Iff<Not<(x: A) -> P(x)>, Exists<A, { x: A -> Not<P(x)> }>> by proof {
+    @have(forward, Not<(x: A) -> P(x)> -> Exists<A, { x: A -> Not<P(x)> }>) {
+        @intro(noAll)
+        @have(noAbsence, Not<Not<Exists<A, { x: A -> Not<P(x)> }>>>) {
+            @intro(noWitness)
+            @have(all, (x: A) -> P(x)) {
+                @intro(x) @exact(quantifierDne(P(x), { noP: Not<P(x)> -> noWitness(Exists(x, noP)) }))
+            }
+            @exact(noAll(all))
+        }
+        @exact(quantifierDne(Exists<A, { x: A -> Not<P(x)> }>, noAbsence))
+    }
+    @have(backward, Exists<A, { x: A -> Not<P(x)> }> -> Not<(x: A) -> P(x)>) {
+        @intro(Exists(x, noP)) @intro(all) @exact(noP(all(x)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem not_forall_not<A: Sort u>(P: A -> Prop): Iff<Not<(x: A) -> Not<P(x)>>, Exists<A, P>> by proof {
+    @have(forward, Not<(x: A) -> Not<P(x)>> -> Exists<A, P>) {
+        @intro(noAll)
+        @have(noAbsence, Not<Not<Exists<A, P>>>) {
+            @intro(noWitness) @exact(noAll({ x: A, px: P(x) -> noWitness(Exists(x, px)) }))
+        }
+        @exact(quantifierDne(Exists<A, P>, noAbsence))
+    }
+    @have(backward, Exists<A, P> -> Not<(x: A) -> Not<P(x)>>) {
+        @intro(Exists(x, px)) @intro(all) @exact(all(x, px))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem not_exists_not<A: Sort u>(P: A -> Prop):
+    Iff<Not<Exists<A, { x: A -> Not<P(x)> }>>, (x: A) -> P(x)> by proof {
+    @have(forward, Not<Exists<A, { x: A -> Not<P(x)> }>> -> (x: A) -> P(x)) {
+        @intro(noWitness) @intro(x) @exact(quantifierDne(P(x), { noP: Not<P(x)> -> noWitness(Exists(x, noP)) }))
+    }
+    @have(backward, ((x: A) -> P(x)) -> Not<Exists<A, { x: A -> Not<P(x)> }>>) {
+        @intro(all) @intro(Exists(x, noP)) @exact(noP(all(x)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem forall_or_exists_not<A: Sort u>(P: A -> Prop): Or<(x: A) -> P(x), Exists<A, { x: A -> Not<P(x)> }>> by proof {
+    when (excludedMiddle((x: A) -> P(x))) {
+        case Or.inl(all) => @exact(Or.inl<(x: A) -> P(x), Exists<A, { x: A -> Not<P(x)> }>>(all))
+        case Or.inr(noAll) => {
+            @destruct(not_forall(P), And(forward, backward))
+            @exact(Or.inr<(x: A) -> P(x), Exists<A, { x: A -> Not<P(x)> }>>(forward(noAll)))
+        }
+    }
+}
+
+public theorem exists_or_forall_not<A: Sort u>(P: A -> Prop): Or<Exists<A, P>, (x: A) -> Not<P(x)>> by proof {
+    when (excludedMiddle(Exists<A, P>)) {
+        case Or.inl(witness) => @exact(Or.inl<Exists<A, P>, (x: A) -> Not<P(x)>>(witness))
+        case Or.inr(noWitness) => @exact(Or.inr<Exists<A, P>, (x: A) -> Not<P(x)>>({ x: A, px: P(x) -> noWitness(Exists(x, px)) }))
+    }
+}
+
+public theorem forall_imp_iff_exists_imp<A: Sort u>(P: A -> Prop, B: Prop, inhabited: Nonempty<A>):
+    Iff<((x: A) -> P(x)) -> B, Exists<A, { x: A -> P(x) -> B }>> by proof {
+    @have(forward, (((x: A) -> P(x)) -> B) -> Exists<A, { x: A -> P(x) -> B }>) {
+        @intro(implication) when (excludedMiddle(B)) {
+            case Or.inl(b) => {
+                @destruct(inhabited, Nonempty(a)) @exact(Exists(a, { px: P(a) -> b }))
+            }
+            case Or.inr(noB) => {
+                @have(noAll, Not<(x: A) -> P(x)>) { @intro(all) @exact(noB(implication(all))) }
+                @destruct(not_forall(P), And(toWitness, backward))
+                @destruct(toWitness(noAll), Exists(x, noP))
+                @exact(Exists(x, { px: P(x) -> falseElim<B>(noP(px)) }))
+            }
+        }
+    }
+    @have(backward, Exists<A, { x: A -> P(x) -> B }> -> ((x: A) -> P(x)) -> B) {
+        @intro(Exists(x, at)) @intro(all) @exact(at(all(x)))
+    }
+    @exact(And(forward, backward))
+}
+
+public theorem and_forall_ne<A: Sort u>(P: A -> Prop, a: A):
+    Iff<And<P(a), (b: A) -> Not<b == a> -> P(b)>, (b: A) -> P(b)> by proof {
+    @exact(andForallNeOfCases(P, a, { b: A -> excludedMiddle(b == a) }))
+}
+
+public theorem Ne.ne_or_ne<A: Sort u>(x: A, y: A, z: A, different: Not<x == y>): Or<Not<x == z>, Not<y == z>> by proof {
+    when (excludedMiddle(x == z)) {
+        case Or.inl(same) => @exact(Or.inr<Not<x == z>, Not<y == z>>({ yz: y == z -> different(eqTrans(x, z, y, same, eqSym(y, z, yz))) }))
+        case Or.inr(other) => @exact(Or.inl<Not<x == z>, Not<y == z>>(other))
+    }
+}
+
+public theorem forall_or_left<A: Sort u>(P: A -> Prop, Q: Prop):
+    Iff<(x: A) -> Or<Q, P(x)>, Or<Q, (x: A) -> P(x)>> by proof {
+    @exact(forallOrLeftOfCases(P, Q, excludedMiddle(Q)))
+}
+
+public theorem forall_or_right<A: Sort u>(P: A -> Prop, Q: Prop):
+    Iff<(x: A) -> Or<P(x), Q>, Or<(x: A) -> P(x), Q>> by proof {
+    @exact(forallOrRightOfCases(P, Q, excludedMiddle(Q)))
+}

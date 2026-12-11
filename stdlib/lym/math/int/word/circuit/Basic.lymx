@@ -1,0 +1,33 @@
+package lym.math.int.word.circuit
+
+import lym.core.*
+import lym.logic.bool.*
+import lym.math.nat.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+
+public fun wordSumBit(left: Bool, right: Bool, carry: Bool): Bool #transparent =
+    boolXor(boolXor(left, right), carry)
+
+public fun wordCarryBit(left: Bool, right: Bool, carry: Bool): Bool #transparent =
+    boolOr(boolAnd(left, right), boolAnd(boolXor(left, right), carry))
+
+public fun wordBitValue(bit: Bool): Nat #transparent = if (bit) { Succ(Zero) } else { Zero }
+
+// The only natural numbers in this lemma are at most three. No value
+// represented by a whole word must be expanded to a unary magnitude.
+public theorem wordFullAdder(left: Bool, right: Bool, carry: Bool):
+    plus(plus(wordBitValue(left), wordBitValue(right)), wordBitValue(carry)) ==
+    plus(wordBitValue(wordSumBit(left, right, carry)),
+        plus(wordBitValue(wordCarryBit(left, right, carry)), wordBitValue(wordCarryBit(left, right, carry)))) by proof {
+    when (left) {
+        case true => when (right) {
+            case true => when (carry) { case true => @exact(refl) case false => @exact(refl) }
+            case false => when (carry) { case true => @exact(refl) case false => @exact(refl) }
+        }
+        case false => when (right) {
+            case true => when (carry) { case true => @exact(refl) case false => @exact(refl) }
+            case false => when (carry) { case true => @exact(refl) case false => @exact(refl) }
+        }
+    }
+}

@@ -1,0 +1,50 @@
+package lym.logic.decidable.bounded
+import lym.logic.decidable.*
+
+import lym.logic.*
+import lym.logic.bounded.*
+
+universe u
+
+// Logical alternatives suffice for the theorem; no Prop-to-data choice is used.
+public theorem notForall₂OfCases<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop,
+    existence: Or<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>, Not<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>>>,
+    each: (x: A) -> (h: p(x)) -> Or<P(x, h), Not<P(x, h)>>):
+    Iff<Not<BAll<A, p, P>>, BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>> by proof {
+    @have(forward, Not<BAll<A, p, P>> -> BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>) {
+        @intro(notAll)
+        when (existence) {
+            case Or.inl(witness) => @exact(witness)
+            case Or.inr(noWitness) => {
+                @have(all, BAll<A, p, P>) {
+                    @intro(x) @intro(h)
+                    when (each(x, h)) {
+                        case Or.inl(property) => @exact(property)
+                        case Or.inr(refutation) => @exact(falseElim<P(x, h)>(noWitness(Exists(x, Exists(h, refutation)))))
+                    }
+                }
+                @exact(falseElim<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>>(notAll(all)))
+            }
+        }
+    }
+    @exact(And(forward, { witness: BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }> -> not_forall₂_of_exists₂_not(p, P, witness) }))
+}
+
+public theorem Decidable.not_forall₂<A: Sort u>(p: A -> Prop, P: (x: A) -> p(x) -> Prop,
+    existence: Decidable<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>>,
+    decisions: (x: A) -> (h: p(x)) -> Decidable<P(x, h)>):
+    Iff<Not<BAll<A, p, P>>, BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>> by proof {
+    @have(each, (x: A) -> (h: p(x)) -> Or<P(x, h), Not<P(x, h)>>) {
+        @intro(x) @intro(h)
+        when (decisions(x, h)) {
+            case Decidable.isTrue(property) => @exact(Or.inl<P(x, h), Not<P(x, h)>>(property))
+            case Decidable.isFalse(refutation) => @exact(Or.inr<P(x, h), Not<P(x, h)>>(refutation))
+        }
+    }
+    when (existence) {
+        case Decidable.isTrue(witness) => @exact(notForall₂OfCases(p, P,
+            Or.inl<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>, Not<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>>>(witness), each))
+        case Decidable.isFalse(noWitness) => @exact(notForall₂OfCases(p, P,
+            Or.inr<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>, Not<BEx<A, p, { x: A, h: p(x) -> Not<P(x, h)> }>>>(noWitness), each))
+    }
+}

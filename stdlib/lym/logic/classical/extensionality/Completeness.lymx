@@ -1,0 +1,14 @@
+package lym.logic.classical.extensionality
+
+import lym.core.*
+
+import lym.logic.*
+import lym.logic.classical.negation.*
+import lym.logic.extensionality.quantifiers.*
+
+public theorem Classical.prop_complete(P: Prop): Or<P == True, P == False> by proof {
+    when (em(P)) {
+        case Or.inl(proof) => @exact(Or.inl<P == True, P == False>(eq_true_intro(P, proof)))
+        case Or.inr(refutation) => @exact(Or.inr<P == True, P == False>(eq_false_intro(P, refutation)))
+    }
+}

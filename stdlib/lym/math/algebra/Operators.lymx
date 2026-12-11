@@ -1,0 +1,41 @@
+package lym.math.algebra
+
+import lym.core.*
+import lym.logic.*
+
+// Fixed source operator structure interfaces. These are lexical context values:
+// users pass them explicitly through context parameters or withContext(...);
+// there is no global instance search.
+
+public interface Add<A: Type, B: Type, R: Type> {
+    operator("+", infixl) fun plus(left: A, right: B): R
+}
+
+public interface Sub<A: Type, B: Type, R: Type> {
+    operator("-", infixl) fun minus(left: A, right: B): R
+}
+
+public interface Mul<A: Type, B: Type, R: Type> {
+    operator("*", infixl) fun times(left: A, right: B): R
+}
+
+public interface Div<A: Type, B: Type, R: Type> {
+    operator("/", infixl) fun div(left: A, right: B): R
+}
+
+public interface Rem<A: Type, B: Type, R: Type> {
+    operator("%", infixl) fun rem(left: A, right: B): R
+}
+
+public interface Neg<A: Type> {
+    operator("-", prefix) fun unaryMinus(value: A): A
+}
+
+public interface Ord<A: Type> {
+    operator("<", infix) fun lt(left: A, right: A): Prop
+    operator("<=", infix) fun le(left: A, right: A): Prop
+    operator(">", infix) fun gt(left: A, right: A): Prop
+    operator(">=", infix) fun ge(left: A, right: A): Prop
+
+    theorem ltIrrefl(value: A): Not(lt(value, value))
+}

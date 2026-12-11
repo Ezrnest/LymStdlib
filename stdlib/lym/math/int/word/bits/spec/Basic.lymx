@@ -1,0 +1,145 @@
+package lym.math.int.word.bits.spec
+
+import lym.core.*
+import lym.collections.*
+import lym.logic.bool.*
+import lym.math.int.word.*
+import lym.math.int.word.circuit.*
+import lym.math.int.word.bits.*
+import lym.math.int.word.spec.carry.*
+import lym.math.nat.*
+public import lym.math.int.word.bits.list.value.wordListValue
+public import lym.math.int.word.bits.list.value.wordListConsKnownValue
+import lym.core.Nat.Zero
+
+private theorem wordListAddColumn(a: Bool, b: Bool, carry: Bool, left: Nat, right: Nat, upper: Nat,
+    higher: upper == plus(plus(left, right), wordBitValue(wordCarryBit(a, b, carry)))):
+    plus(wordBitValue(wordSumBit(a, b, carry)), plus(upper, upper)) ==
+        plus(plus(plus(wordBitValue(a), plus(left, left)), plus(wordBitValue(b), plus(right, right))), wordBitValue(carry))
+    by proof {
+    @exact(wordCarryFoldStep(wordBitValue(a), wordBitValue(b), wordBitValue(carry),
+        wordBitValue(wordSumBit(a, b, carry)), wordBitValue(wordCarryBit(a, b, carry)), left, right, upper, wordFullAdder(a, b, carry),
+        eqSym(upper, plus(plus(left, right), wordBitValue(wordCarryBit(a, b, carry))), higher)))
+}
+
+private theorem wordListIncrementColumn(bit: Bool, carry: Bool, tail: Nat, upper: Nat,
+    higher: upper == plus(tail, wordBitValue(wordCarryBit(bit, false, carry)))):
+    plus(wordBitValue(wordSumBit(bit, false, carry)), plus(upper, upper)) ==
+        plus(plus(wordBitValue(bit), plus(tail, tail)), wordBitValue(carry)) by proof {
+    @have(addedZero, plus(tail, Zero) == tail) { @exact(plusZeroRight(tail)) }
+    @have(higherWithZero, upper == plus(plus(tail, Zero), wordBitValue(wordCarryBit(bit, false, carry)))) {
+        @rewrite(addedZero)
+        @exact(higher)
+    }
+    @have(exactColumn, plus(wordBitValue(wordSumBit(bit, false, carry)), plus(upper, upper)) ==
+        plus(plus(plus(wordBitValue(bit), plus(tail, tail)), Zero), wordBitValue(carry))) {
+        @exact(wordListAddColumn(bit, false, carry, tail, Zero, upper, higherWithZero))
+    }
+    @rewrite(exactColumn)
+    @rewrite(plusZeroRight(plus(wordBitValue(bit), plus(tail, tail))))
+    @exact(refl)
+}
+
+public theorem wordListIncrementExact(bits: List<Bool>):
+    (carry: Bool) -> wordListValue(wordListIncrement(bits, carry)) == plus(wordListValue(bits), wordBitValue(carry)) by proof {
+    @induct(bits) {
+        case List.nil => {
+            @intro(carry)
+            when (carry) { case false => @exact(refl) case true => @exact(refl) }
+        }
+        case List.cons(bit, tail) with ih => {
+            @intro(carry)
+            @rewrite(wordListConsKnownValue(wordSumBit(bit, false, carry), wordListIncrement(tail, wordCarryBit(bit, false, carry))))
+            @exact(wordListIncrementColumn(bit, carry, wordListValue(tail), wordListValue(wordListIncrement(tail, wordCarryBit(bit, false, carry))),
+                ih(wordCarryBit(bit, false, carry))))
+        }
+    }
+}
+
+public theorem wordListAddExact(left: List<Bool>):
+    (right: List<Bool>) -> (carry: Bool) ->
+    wordListValue(wordListAdd(left, right, carry)) == plus(plus(wordListValue(left), wordListValue(right)), wordBitValue(carry))
+    by proof {
+    @induct(left) {
+        case List.nil => { @intro(right) @intro(carry) @exact(wordListIncrementExact(right, carry)) }
+        case List.cons(a, leftTail) with ih => {
+            @intro(right)
+            when (right) {
+                case List.nil => {
+                    @intro(carry)
+                    @have(expand, wordListAdd(List.cons<Bool>(a, leftTail), List.nil<Bool>, carry) ==
+                        wordListIncrement(List.cons<Bool>(a, leftTail), carry)) { @exact(refl) }
+                    @rewrite(expand)
+                    @rewrite(plusZeroRight(wordListValue(List.cons<Bool>(a, leftTail))))
+                    @exact(wordListIncrementExact(List.cons<Bool>(a, leftTail), carry))
+                }
+                case List.cons(b, rightTail) => {
+                    @intro(carry)
+                    @rewrite(wordListConsKnownValue(wordSumBit(a, b, carry),
+                        wordListAdd(leftTail, rightTail, wordCarryBit(a, b, carry))))
+                    @exact(wordListAddColumn(a, b, carry, wordListValue(leftTail), wordListValue(rightTail),
+                        wordListValue(wordListAdd(leftTail, rightTail, wordCarryBit(a, b, carry))),
+                        ih(rightTail, wordCarryBit(a, b, carry))))
+                }
+            }
+        }
+    }
+}
+
+private theorem wordListRowNonempty(bit: Bool, head: Bool, rest: List<Bool>, left: List<Bool>):
+    wordListValue(wordListMultiplyBit(List.cons<Bool>(head, rest), left, bit)) ==
+    plus(plus(wordListValue(List.cons<Bool>(head, rest)), wordListValue(List.cons<Bool>(head, rest))),
+        if (bit) wordListValue(left) else Zero) by proof {
+    when (bit) {
+        case false => @exact(eqSym(plus(plus(wordListValue(List.cons<Bool>(head, rest)), wordListValue(List.cons<Bool>(head, rest))), Zero),
+            plus(wordListValue(List.cons<Bool>(head, rest)), wordListValue(List.cons<Bool>(head, rest))),
+            plusZeroRight(plus(wordListValue(List.cons<Bool>(head, rest)), wordListValue(List.cons<Bool>(head, rest))))))
+        case true => {
+            @have(addRow, wordListValue(wordListMultiplyBit(List.cons<Bool>(head, rest), left, true)) ==
+                plus(plus(wordListValue(List.cons<Bool>(false, List.cons<Bool>(head, rest))), wordListValue(left)), Zero)) {
+                @exact(wordListAddExact(List.cons<Bool>(false, List.cons<Bool>(head, rest)), left, false))
+            }
+            @rewrite(addRow)
+            @rewrite(plusZeroRight(plus(wordListValue(List.cons<Bool>(false, List.cons<Bool>(head, rest))), wordListValue(left))))
+            @exact(refl)
+        }
+    }
+}
+
+public theorem wordListRowExact(upper: List<Bool>, left: List<Bool>, bit: Bool):
+    wordListValue(wordListMultiplyBit(upper, left, bit)) ==
+    plus(plus(wordListValue(upper), wordListValue(upper)), if (bit) wordListValue(left) else Zero) by proof {
+    when (upper) {
+        case List.nil => when (bit) { case true => @exact(refl) case false => @exact(refl) }
+        case List.cons(head, tail) => @exact(wordListRowNonempty(bit, head, tail, left))
+    }
+}
+
+private fun wordListDigitValue(bit: Bool, value: Nat): Nat = if (bit) value else Zero
+
+private theorem wordListHorner(bit: Bool, high: Nat, left: Nat):
+    plus(plus(times(high, left), times(high, left)), wordListDigitValue(bit, left)) == times(plus(wordBitValue(bit), plus(high, high)), left) by proof {
+    @have(digit, times(wordBitValue(bit), left) == wordListDigitValue(bit, left)) {
+        when (bit) {
+            case false => @exact(refl)
+            case true => { @rewrite(plusZeroRight(left)) @exact(refl) }
+        }
+    }
+    @rewrite(timesPlusLeft(wordBitValue(bit), plus(high, high), left))
+    @rewrite(timesPlusLeft(high, high, left))
+    @rewrite(digit)
+    @exact(plusComm(plus(times(high, left), times(high, left)), wordListDigitValue(bit, left)))
+}
+
+public theorem wordListMultiplyExact(multiplier: List<Bool>):
+    (left: List<Bool>) -> wordListValue(wordListMultiply(multiplier, left)) == times(wordListValue(multiplier), wordListValue(left)) by proof {
+    @induct(multiplier) {
+        case List.nil => { @intro(left) @exact(refl) }
+        case List.cons(bit, tail) with ih => {
+            @intro(left)
+            @rewrite(wordListRowExact(wordListMultiply(tail, left), left, bit))
+            @rewrite(ih(left))
+            @exact(wordListHorner(bit, wordListValue(tail), wordListValue(left)))
+        }
+    }
+}

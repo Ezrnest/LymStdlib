@@ -1,0 +1,52 @@
+package lym.math.int.word.spec.multiplication.reference
+
+import lym.collections.vector.*
+import lym.core.*
+import lym.collections.*
+import lym.logic.*
+import lym.logic.bool.*
+import lym.math.int.*
+import lym.math.int.product.*
+import lym.math.int.word.*
+import lym.math.int.word.spec.result.*
+import lym.math.int.word.spec.*
+import lym.math.int.word.multiplication.*
+import lym.math.int.word.spec.multiplication.*
+import lym.math.int.word.spec.value.*
+import lym.math.nat.*
+import lym.math.nat.order.*
+import lym.core.Nat.Succ
+
+private theorem wordEncodedProductFromWitness<input: Nat, output: Nat>(multiplier: Vec<Bool, input>, multiplicand: Vec<Bool, Succ(output)>,
+    negative: Bool, magnitude: Nat, exactMagnitude: times(wordUnsigned(input, multiplier), wordUnsigned(Succ(output), multiplicand)) == magnitude,
+    fits: natLe(Succ(magnitude), wordWeight(output))):
+    Exists<Vec<Bool, Succ(output)>, { bits: Vec<Bool, Succ(output)> ->
+        wordMulMagnitude(input, multiplier, multiplicand) == Option.some<Vec<Bool, Succ(output)>>(bits) }> ->
+    wordResultExact(wordEncodeProduct(wordMulMagnitude(input, multiplier, multiplicand), negative),
+        intSignedMagnitude(negative, magnitude)) by proof {
+    @intro(witness)
+    when (witness) {
+        case Exists(bits, found) => {
+            @have(bitsExact, wordUnsigned(Succ(output), bits) == magnitude) {
+                @exact(eqTrans(wordUnsigned(Succ(output), bits), times(wordUnsigned(input, multiplier), wordUnsigned(Succ(output), multiplicand)),
+                    magnitude, wordMulMagnitudeSound(input, multiplier, multiplicand, bits, found), exactMagnitude))
+            }
+            @rewrite(found)
+            @exact(wordEncodedBitsExact(bits, negative, magnitude, bitsExact, fits))
+        }
+    }
+}
+
+public theorem wordEncodedProductExact<input: Nat, output: Nat>(multiplier: Vec<Bool, input>, multiplicand: Vec<Bool, Succ(output)>,
+    negative: Bool, magnitude: Nat, exactMagnitude: times(wordUnsigned(input, multiplier), wordUnsigned(Succ(output), multiplicand)) == magnitude,
+    fits: natLe(Succ(magnitude), wordWeight(output))):
+    wordResultExact(wordEncodeProduct(wordMulMagnitude(input, multiplier, multiplicand), negative),
+        intSignedMagnitude(negative, magnitude)) by proof {
+    @have(wider, natLe(Succ(times(wordUnsigned(input, multiplier), wordUnsigned(Succ(output), multiplicand))), wordWeight(Succ(output)))) {
+        @rewrite(exactMagnitude)
+        @exact(natLeTransitive(Succ(magnitude), wordWeight(output), wordWeight(Succ(output)), fits,
+            natLePlusPrefix(wordWeight(output), wordWeight(output))))
+    }
+    @exact(wordEncodedProductFromWitness(multiplier, multiplicand, negative, magnitude, exactMagnitude, fits,
+        wordMulMagnitudeComplete(input, multiplier, multiplicand, wider)))
+}

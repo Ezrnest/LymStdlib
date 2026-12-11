@@ -1,0 +1,45 @@
+package lym.program.buffer
+
+import lym.core.*
+import lym.logic.*
+import lym.collections.*
+import lym.collections.listSize
+import lym.collections.update.*
+
+public fun <A: Type> bufferHeapRead(heap: BufferHeap<A>, id: Nat): List<A> #terminating #throws BufferFailure =
+    when (listIndexDecision(heap, id)) {
+        case Decidable.isTrue(live) => listGet(heap, id, live)
+        case Decidable.isFalse(_) => throw BufferFailure(id)
+    }
+
+public fun <A: Type> bufferHeapWriteAt(heap: BufferHeap<A>, id: Nat, index: Nat, value: A): BufferHeap<A>
+    #throws BufferFailure
+    #requires (live) { listInBounds(heap, id) }
+    #ensures { Exists<List<A>, { updated: List<A> ->
+        And<sameExceptAt(heap, result, id, updated), sameExceptAt(listGet(heap, id, live), updated, index, value)> }> } by proof {
+        @have(localChange, sameExceptAt(listGet(heap, id, live), updated, index, value)) { @assumption() }
+        @exact(Exists(updated, And(replaceAt.ensures(heap, Size(id), updated), localChange)))
+    }
+= {
+    val old: List<A> = listGet(heap, id, live)
+    val updated: List<A> = bufferWrite(old, index, value)
+    replaceAt(heap, Size(id), updated)
+}
+
+public fun <A: Type> bufferHeapWrite(heap: BufferHeap<A>, id: Nat, index: Nat, value: A): BufferHeap<A>
+    #throws BufferFailure = when (listIndexDecision(heap, id)) {
+        case Decidable.isTrue(live) => bufferHeapWriteAt(heap, id, index, value)
+        case Decidable.isFalse(_) => throw BufferFailure(id)
+    }
+
+public fun <A: Type> bufferHeapWriteOutcome(heap: BufferHeap<A>, id: Nat, index: Nat, value: A):
+    Pair<BufferHeap<A>, Option<Nat>> #total = when (listIndexDecision(heap, id)) {
+    case Decidable.isFalse(_) => (heap, Option.some<Nat>(id))
+    case Decidable.isTrue(live) => {
+        val old = listGet(heap, id, live)
+        when (listIndexDecision(old, index)) {
+            case Decidable.isFalse(_) => (heap, Option.some<Nat>(index))
+            case Decidable.isTrue(valid) => (replaceAt(heap, Size(id), replaceAt(old, Size(index), value)), Option.none<Nat>)
+        }
+    }
+}
