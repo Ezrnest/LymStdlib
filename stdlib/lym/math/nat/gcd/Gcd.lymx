@@ -1,61 +1,20 @@
 package lym.math.nat.gcd
 
-import lym.math.nat.*
-import lym.math.nat.divisibility.*
-
 import lym.core.*
-import lym.logic.*
 import lym.core.Nat.Zero
 import lym.core.Nat.Succ
-
-public type CommonDivisor(divisor: Nat, left: Nat, right: Nat) =
-    And<Divides<divisor, left>, Divides<divisor, right>>
-
-public type SameCommonDivisors(left: Nat, right: Nat, currentLeft: Nat, currentRight: Nat) =
-    (divisor: Nat) -> Iff<CommonDivisor<divisor, left, right>, CommonDivisor<divisor, currentLeft, currentRight>>
+import lym.logic.*
+import lym.logic.wellfounded.wellFoundedRecPreserves
+import lym.math.nat.divisibility.*
+import lym.math.nat.division.natDivRemSuccDecomposition
+import lym.math.nat.divrem.natDivRemSuccValues
+import lym.math.nat.divrem.natRemainderBounded
+import lym.math.nat.order.Lt
+import lym.math.nat.recursion.natAccessibility
+import lym.math.nat.recursion.natStrongRec
 
 public type IsGcd(gcd: Nat, left: Nat, right: Nat) =
     And<CommonDivisor<gcd, left, right>, (divisor: Nat) -> CommonDivisor<divisor, left, right> -> Divides<divisor, gcd>>
-
-public theorem sameCommonDivisorsRefl(left: Nat, right: Nat): SameCommonDivisors<left, right, left, right> by proof {
-    @intro(divisor)
-    @exact(iffRefl(CommonDivisor(divisor, left, right)))
-}
-
-public theorem sameCommonDivisorsTrans(a: Nat, b: Nat, x: Nat, y: Nat, u: Nat, v: Nat,
-    first: SameCommonDivisors<a, b, x, y>, second: SameCommonDivisors<x, y, u, v>):
-    SameCommonDivisors<a, b, u, v> by proof {
-    @intro(divisor)
-    @destruct(first(divisor), And(firstForward, firstBackward))
-    @destruct(second(divisor), And(secondForward, secondBackward))
-    @exact(And(
-        { common: CommonDivisor<divisor, a, b> -> secondForward(firstForward(common)) },
-        { common: CommonDivisor<divisor, u, v> -> firstBackward(secondBackward(common)) }))
-}
-
-public theorem euclidCommonDivisors(a: Nat, b: Nat, q: Nat, r: Nat,
-    equation: a == plus(times(b, q), r)): SameCommonDivisors<a, b, b, r> by proof {
-    @intro(divisor)
-    @have(forward, CommonDivisor<divisor, a, b> -> CommonDivisor<divisor, b, r>) {
-        @intro(And(dividesA, dividesB))
-        @have(dividesProduct, Divides<divisor, times(b, q)>) {
-            @exact(dividesTimesRight(divisor, b, dividesB, q))
-        }
-        @have(dividesSum, Divides<divisor, plus(times(b, q), r)>) {
-            @rewriteBack(equation) @exact(dividesA)
-        }
-        @exact(And(dividesB, dividesAddCancelLeft(divisor, times(b, q), r, dividesProduct, dividesSum)))
-    }
-    @have(backward, CommonDivisor<divisor, b, r> -> CommonDivisor<divisor, a, b>) {
-        @intro(And(dividesB, dividesR))
-        @have(dividesA, Divides<divisor, a>) {
-            @rewrite(equation)
-            @exact(dividesAdd(divisor, times(b, q), r, dividesTimesRight(divisor, b, dividesB, q), dividesR))
-        }
-        @exact(And(dividesA, dividesB))
-    }
-    @exact(And(forward, backward))
-}
 
 public theorem gcdFromCommonDivisorsZero(a: Nat, b: Nat, g: Nat, same: SameCommonDivisors<a, b, g, Zero>):
     IsGcd<g, a, b> by proof {
@@ -92,4 +51,69 @@ public theorem gcdFromCommonDivisorsOne(a: Nat, b: Nat, x: Nat, same: SameCommon
         @exact(dividesOne)
     }
     @exact(And(And(dividesOne(a), dividesOne(b)), greatest))
+}
+
+private fun euclideanRemainder(a: Nat, previous: Nat): Nat #transparent = Pair.second(natDivRemSuccValues(a, previous))
+
+private fun gcdStep(b: Nat, smaller: (r: Nat) -> Lt<r, b> -> Nat -> Nat): Nat -> Nat
+    #total #transparent = when (b) {
+    case Zero => { a: Nat -> a }
+    case Succ(previous) => { a: Nat ->
+        val r = euclideanRemainder(a, previous)
+        smaller(r, natRemainderBounded(a, previous))(Succ(previous))
+    }
+}
+
+public fun natGcd(a: Nat, b: Nat): Nat #total =
+    natStrongRec<{ divisor: Nat -> Nat -> Nat }>(gcdStep, b)(a)
+
+public theorem natGcdZero(a: Nat): natGcd(a, 0) == a by proof {
+    @exact(refl)
+}
+
+private theorem transferGcd(a: Nat, b: Nat, r: Nat, g: Nat,
+    same: SameCommonDivisors<a, b, b, r>, recursive: IsGcd<g, b, r>): IsGcd<g, a, b> by proof {
+    @destruct(recursive, And(common, greatest))
+    @destruct(same(g), And(_, toOriginal))
+    @have(greatestForOriginal, (d: Nat) -> CommonDivisor<d, a, b> -> Divides<d, g>) {
+        @intro(d)
+        @intro(candidate)
+        @destruct(same(d), And(toReduced, _))
+        @exact(greatest(d, toReduced(candidate)))
+    }
+    @exact(And(toOriginal(common), greatestForOriginal))
+}
+
+private type CorrectAt(b: Nat, evaluate: Nat -> Nat) = (a: Nat) -> IsGcd<evaluate(a), a, b>
+
+private theorem correctStep(b: Nat):
+    (recurse: (r: Nat) -> Lt<r, b> -> Nat -> Nat) ->
+    ((r: Nat) -> (h: Lt<r, b>) -> CorrectAt<r, recurse(r, h)>) ->
+    CorrectAt<b, gcdStep(b, recurse)> by proof {
+    when (b) {
+        case Zero => {
+            @intro(recurse)
+            @intro(correct)
+            @intro(a)
+            @exact(gcdFromCommonDivisorsZero(a, 0, a, sameCommonDivisorsRefl(a, 0)))
+        }
+        case Succ(previous) => {
+            @intro(recurse)
+            @intro(correct)
+            @intro(a)
+            @have(same, SameCommonDivisors<a, Succ(previous), Succ(previous), euclideanRemainder(a, previous)>) {
+                @exact(euclidCommonDivisors(a, Succ(previous), Pair.first(natDivRemSuccValues(a, previous)),
+                    euclideanRemainder(a, previous), natDivRemSuccDecomposition(a, previous)))
+            }
+            @exact(transferGcd(a, Succ(previous), euclideanRemainder(a, previous),
+                recurse(euclideanRemainder(a, previous), natRemainderBounded(a, previous))(Succ(previous)),
+                same, correct(euclideanRemainder(a, previous), natRemainderBounded(a, previous))(Succ(previous))))
+        }
+    }
+}
+
+public theorem natGcdCorrect(a: Nat, b: Nat): IsGcd<natGcd(a, b), a, b> by proof {
+    @exact(wellFoundedRecPreserves<Nat, Lt, { divisor: Nat -> Nat -> Nat }, b>(
+        natAccessibility(b), { (divisor: Nat, evaluate: Nat -> Nat) -> CorrectAt<divisor, evaluate> },
+        gcdStep, correctStep)(a))
 }

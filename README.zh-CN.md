@@ -52,11 +52,10 @@ EOF
 result: 32
 ```
 
-Lym 0.1.0 的[安装版验收](https://github.com/Ezrnest/Lym/blob/main/tools/check_installed_toolchain.py)使用固定的 LymStdlib 0.1.0 源码。检查覆盖幂与数论提供方，以及分别通过已发布的逻辑接口和 JVM 库编译运行的两个独立客户。两个客户预期分别返回 `32` 和 `[21, 21, 21, 0, 1]`，信任报告均为空公理。本例发布的范围为幂运算包。
-
 ## 库内容
 
 - [集合](stdlib/lym/collections)提供向量、有序映射、集合、查找及带规格的排序。
+- [最大公因数示例](examples/programs/gcd/README.md)核验 `natGcdCorrect` 并运行库函数与循环版。
 - [自然数运算](stdlib/lym/math/nat)提供幂、整除、商余和最大公因数。[整数运算](stdlib/lym/math/int)还包括有符号字运算及范围规格。
 - [文本处理](stdlib/lym/text)提供增量解码和结构化解析。[文本聚合示例](examples/programs/text-aggregate/aggregate/Main.lym)组合分块输入和结构化错误报告。
 - [整数下标示例](examples/programs/checked-integer-index.lym)用 `@indexBounds()` 和 `@indexBoundsWithin(span)` 证明下标和切片边界。

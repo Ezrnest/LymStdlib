@@ -1,0 +1,54 @@
+package lym.collections.list
+
+import lym.collections.*
+import lym.core.*
+import lym.core.Nat.Zero
+import lym.core.Nat.Succ
+import lym.math.nat.*
+
+universe u
+
+private fun <A: Type u> listWithIndexFrom(xs: List<A>, start: Nat): List.{u}<Pair.{1, u + 1}<Size, A>> #transparent = when (xs) {
+    case List.nil => List.nil.{u}<Pair.{1, u + 1}<Size, A>>
+    case List.cons(head, tail) => List.cons.{u}<Pair.{1, u + 1}<Size, A>>(Pair.{1, u + 1}<Size, A>(Size(start), head), listWithIndexFrom(tail, Succ(start)))
+}
+
+public fun <A: Type u> List<A>.toIndexedList(): List.{u}<Pair.{1, u + 1}<Size, A>> #transparent = listWithIndexFrom(this, Zero)
+
+private theorem listWithIndexFromSize<A: Type u>(xs: List<A>):
+    (start: Nat) -> listSize(listWithIndexFrom(xs, start)) == listSize(xs) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(start) @exact(refl) }
+        case List.cons(head, tail) with ih => { @intro(start) @rewrite(ih(Succ(start))) @exact(refl) }
+    }
+}
+
+public theorem listToIndexedListSize<A: Type u>(xs: List<A>): listSize(List.toIndexedList(xs)) == listSize(xs) by proof {
+    @exact(listWithIndexFromSize(xs, Zero))
+}
+
+private theorem listWithIndexFromAt<A: Type u>(xs: List<A>):
+    (start: Nat) -> (index: Nat) -> (value: A) -> listAtValue(xs, index, value) ->
+    listAtValue.{u}<Pair.{1, u + 1}<Size, A>>(listWithIndexFrom(xs, start), index, Pair.{1, u + 1}<Size, A>(Size(plus(start, index)), value)) by proof {
+    @induct(xs) {
+        case List.nil => { @intro(start) @intro(index) @intro(value) @intro(impossible) when (impossible) {} }
+        case List.cons(head, tail) with ih => {
+            @intro(start) @intro(index) when (index) {
+                case Zero => { @intro(value) @intro(same) @rewrite(plusZeroRight(start)) @rewrite(same) @exact(refl) }
+                case Succ(previous) => {
+                    @intro(value) @intro(at)
+                    @exact(transport.{1, 0}<Nat>(
+                        { position: Nat -> listAtValue.{u}<Pair.{1, u + 1}<Size, A>>(listWithIndexFrom(tail, Succ(start)), previous, Pair.{1, u + 1}<Size, A>(Size(position), value)) },
+                        Succ(plus(start, previous)), plus(start, Succ(previous)),
+                        eqSym(plus(start, Succ(previous)), Succ(plus(start, previous)), plusSuccRight(start, previous)),
+                        ih(Succ(start), previous, value, at)))
+                }
+            }
+        }
+    }
+}
+
+public theorem listToIndexedListAt<A: Type u>(xs: List<A>, index: Nat, value: A, at: listAtValue(xs, index, value)):
+    listAtValue.{u}<Pair.{1, u + 1}<Size, A>>(List.toIndexedList(xs), index, Pair.{1, u + 1}<Size, A>(Size(index), value)) by proof {
+    @exact(listWithIndexFromAt(xs, Zero, index, value, at))
+}

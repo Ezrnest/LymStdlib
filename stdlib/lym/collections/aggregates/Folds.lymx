@@ -1,8 +1,8 @@
 package lym.collections.aggregates
 
+import lym.collections.list.*
 import lym.core.*
 import lym.collections.*
-import lym.collections.List.fold
 import lym.math.nat.*
 import lym.math.algebra.fold.*
 import lym.math.algebra.instances.NatAddition

@@ -52,11 +52,10 @@ Expected output
 result: 32
 ```
 
-Lym 0.1.0's [installed-toolchain check](https://github.com/Ezrnest/Lym/blob/main/tools/check_installed_toolchain.py) uses pinned LymStdlib 0.1.0 sources. It covers the power and number-theory providers, with two independent clients that use the published interface and JVM library. The expected results are `32` and `[21, 21, 21, 0, 1]`, respectively, with no axioms in the trust reports. The example above publishes just the power package.
-
 ## Library contents
 
 - [Collections](stdlib/lym/collections) include vectors, ordered maps, sets, searches, and sorting with specifications.
+- [Greatest common divisor](examples/programs/gcd/README.en.md) checks `natGcdCorrect` and runs the library and loop implementations.
 - [Natural-number arithmetic](stdlib/lym/math/nat) includes powers, divisibility, quotient and remainder, and greatest common divisors. [Integer arithmetic](stdlib/lym/math/int) includes signed-word operations and their range specifications.
 - [Text processing](stdlib/lym/text) includes incremental decoding and structured parsing. The [text aggregation example](examples/programs/text-aggregate/aggregate/Main.lym) combines chunked input with structured error reports.
 - The [integer indexing example](examples/programs/checked-integer-index.lym) uses `@indexBounds()` and `@indexBoundsWithin(span)` to prove index and slice bounds.

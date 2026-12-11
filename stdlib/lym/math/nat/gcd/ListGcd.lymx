@@ -1,5 +1,6 @@
 package lym.math.nat.gcd
 
+import lym.collections.list.*
 import lym.math.nat.divisibility.*
 
 import lym.core.*

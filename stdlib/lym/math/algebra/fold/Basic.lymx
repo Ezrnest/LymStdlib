@@ -1,9 +1,8 @@
 package lym.math.algebra.fold
 
+import lym.collections.list.*
 import lym.core.List
 import lym.collections.listAppend
-import lym.collections.List.fold
-import lym.collections.listFoldAppend
 import lym.core.eqSym
 import lym.math.algebra.Monoid
 import lym.math.algebra.Semigroup

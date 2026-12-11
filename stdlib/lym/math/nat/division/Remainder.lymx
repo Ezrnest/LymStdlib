@@ -1,7 +1,6 @@
 package lym.math.nat.division
 
 import lym.math.nat.divisibility.*
-import lym.math.nat.gcd.*
 
 import lym.core.*
 import lym.logic.*

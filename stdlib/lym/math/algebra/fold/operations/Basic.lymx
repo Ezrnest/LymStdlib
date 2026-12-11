@@ -1,9 +1,7 @@
 package lym.math.algebra.fold.operations
 
+import lym.collections.list.*
 import lym.core.List
-import lym.collections.List.fold
-import lym.collections.listFoldCons
-import lym.collections.listFoldNil
 import lym.core.*
 import lym.math.algebra.Monoid
 import lym.math.algebra.Semigroup
