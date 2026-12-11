@@ -6,7 +6,7 @@ LymStdlib is an optional source library for [Lym](https://github.com/Ezrnest/Lym
 
 ## Compute a natural-number power
 
-Use the Lym 0.43 compiler and launcher with JDK 28. To install them locally from the Lym source repository, make JDK 25 and JDK 28 available and run `./gradlew :toolchain:installJvmDist :runtime-jvm:installDist` there. Add `src/toolchain/build/install/lymc/bin` and `src/runtime-jvm/build/install/lym/bin` from that repository to your `PATH`.
+Use the Lym 0.1.0 compiler and launcher with JDK 28. To install them locally from the Lym source repository, make JDK 25 and JDK 28 available and run `./gradlew :toolchain:installJvmDist :runtime-jvm:installDist` there. Add `src/toolchain/build/install/lymc/bin` and `src/runtime-jvm/build/install/lym/bin` from that repository to your `PATH`.
 
 From the LymStdlib repository root, copy the [power provider](stdlib/lym/math/nat/power/Basic.lymx) and [example client](examples/programs/separate-power/app/Main.lym) to separate temporary directories. The publication command checks the provider and writes its `.lymlib` logical interface, JVM library, and `lym-stdlib-release.properties` descriptor to the same directory.
 
@@ -15,7 +15,7 @@ work=$(mktemp -d)
 provider="$work/provider"
 client="$work/client"
 toolchain_home="$work/toolchain"
-release="$toolchain_home/extensions/LymStdlib/0.42.0"
+release="$toolchain_home/extensions/LymStdlib/0.1.0"
 power=stdlib/lym/math/nat/power/Basic.lymx
 
 mkdir -p "$provider/$(dirname "$power")" "$client/src/app" "$release"
@@ -34,7 +34,7 @@ After publication succeeds, remove the temporary copy of the provider source. Ch
 rm "$provider/$power"
 cat > "$client/lym.project" <<'EOF'
 source "src"
-dependency stdlib LymStdlib "0.42.0"
+dependency stdlib LymStdlib "0.1.0"
 run main "src/app/Main.lym" main
 EOF
 
@@ -52,7 +52,7 @@ Expected output
 result: 32
 ```
 
-Lym 0.43's [installed-toolchain check](https://github.com/Ezrnest/Lym/blob/main/tools/check_installed_toolchain.py) uses pinned LymStdlib 0.42.0 sources. Its recorded scope is the power and number-theory providers, with two independent clients that use the published interface and JVM library. The clients return `32` and `[21, 21, 21, 0, 1]`, respectively, and their trust reports contain no axioms. The example above publishes just the power package.
+Lym 0.1.0's [installed-toolchain check](https://github.com/Ezrnest/Lym/blob/main/tools/check_installed_toolchain.py) uses pinned LymStdlib 0.1.0 sources. It covers the power and number-theory providers, with two independent clients that use the published interface and JVM library. The expected results are `32` and `[21, 21, 21, 0, 1]`, respectively, with no axioms in the trust reports. The example above publishes just the power package.
 
 ## Library contents
 
